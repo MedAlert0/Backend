@@ -1,0 +1,229 @@
+openapi: 3.0.3
+info:
+  title: MedAlert API
+  version: 1.0.0
+  description: REST API for smart medication organizer and scheduling
+paths:
+  /api/auth/register:
+    post:
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              username: "johndoe"
+              password: "password123"
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              example:
+                message: "User registered successfully"
+                userId: 1
+                username: "johndoe"
+        '400':
+          description: Username already exists or missing fields
+          content:
+            application/json:
+              example:
+                error: "Username 'johndoe' is already taken."
+
+  /api/auth/login:
+    post:
+      summary: Log in an existing user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              username: "johndoe"
+              password: "password123"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              example:
+                message: "Login successful"
+                userId: 1
+                username: "johndoe"
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              example:
+                error: "Invalid username or password."
+
+  /api/medications:
+    get:
+      summary: Get all registered medications and compartment assignments
+      responses:
+        '200':
+          description: List of medications
+          content:
+            application/json:
+              example:
+                medications:
+                  - id: 1
+                    name: "Metformin"
+                    compartment: 1
+                    dosagePerIntake: 1
+                    startDate: "2026-11-10"
+                    endDate: "2026-11-24"
+                    isActive: true
+                    schedules:
+                      - time: "08:00"
+                        frequencyType: "daily"
+                        daysOfWeek: []
+    post:
+      summary: Add a new medication and set its schedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: "Amoxicillin"
+              compartment: 2
+              dosagePerIntake: 1
+              durationDays: 10
+              frequencyType: "custom"
+              daysOfWeek: ["MON", "WED", "FRI"]
+              intakeTimes: ["08:00", "20:00"]
+      responses:
+        '201':
+          description: Medication created successfully
+          content:
+            application/json:
+              example:
+                message: "Medication registered"
+                medicationId: 2
+        '409':
+          description: Compartment already occupied
+          content:
+            application/json:
+              example:
+                error: "Compartment 2 is already assigned to an active medication."
+    put:
+      summary: Edit an existing medication
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: Unique identifier of the medication to update
+          schema:
+            type: integer
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              name: "Amoxicillin"
+              compartment: 2
+              dosagePerIntake: 1
+              durationDays: 10
+              frequencyType: "custom"
+              daysOfWeek: ["MON", "WED", "FRI"]
+              intakeTimes: ["08:00", "20:00"]
+      responses:
+        '200':
+          description: Medication updated successfully
+          content:
+            application/json:
+              example:
+                message: "Medication updated successfully"
+                medicationId: 1
+        '404':
+          description: Medication not found
+          content:
+            application/json:
+              example:
+                error: "Medication with ID 1 does not exist."
+        '409':
+          description: Compartment already occupied
+          content:
+            application/json:
+              example:
+                error: "Compartment 2 is already assigned to another active medication."
+    delete:
+      summary: Delete or deactivate an existing medication
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: Unique identifier of the medication to delete
+          schema:
+            type: integer
+            example: 1
+      responses:
+        '200':
+          description: Medication deleted successfully
+          content:
+            application/json:
+              example:
+                message: "Medication successfully removed"
+                medicationId: 1
+        '404':
+          description: Medication not found
+          content:
+            application/json:
+              example:
+                error: "Medication with ID 1 does not exist."
+
+  /api/schedule:
+    get:
+      summary: Get scheduled doses and adherence status within a date range
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Start date of the range (inclusive) in YYYY-MM-DD format
+          schema:
+            type: string
+            format: date
+            example: "2026-11-10"
+        - name: to
+          in: query
+          required: true
+          description: End date of the range (inclusive) in YYYY-MM-DD format
+          schema:
+            type: string
+            format: date
+            example: "2026-11-12"
+      responses:
+        '200':
+          description: List of scheduled doses grouped by date
+          content:
+            application/json:
+              example:
+                days:
+                  - date: "2026-11-10"
+                    doses:
+                      - eventId: 101
+                        time: "08:00"
+                        status: "taken"
+                        resolvedAt: "2026-11-10T08:04:15Z"
+                        pills:
+                          - name: "Metformin"
+                            compartment: 1
+                            quantity: 1
+                      - eventId: 102
+                        time: "20:00"
+                        status: "pending"
+                        resolvedAt: null
+                        pills:
+                          - name: "Metformin"
+                            compartment: 1
+                            quantity: 1
+                  - date: "2026-11-11"
+                    doses:
+                      - eventId: 103
+                        time: "08:00"
+                        status: "pending"
+                        resolvedAt: null
+                        pills:
+                          - name: "Metformin"
+                            compartment: 1
+                            quantity: 1
