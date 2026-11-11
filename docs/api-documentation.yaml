@@ -6,7 +6,7 @@ info:
 paths:
   /api/auth/register:
     post:
-      summary: Register a new user
+      summary: Register a new account paired with the dispenser
       requestBody:
         required: true
         content:
@@ -14,22 +14,22 @@ paths:
             example:
               username: "johndoe"
               password: "password123"
+              dispenserKey: "DISPENSER_01_PIN"
       responses:
         '201':
-          description: User registered successfully
+          description: User registered and paired successfully
           content:
             application/json:
               example:
                 message: "User registered successfully"
                 userId: 1
                 username: "johndoe"
-        '400':
-          description: Username already exists or missing fields
+        '403':
+          description: Invalid dispenser pairing code
           content:
             application/json:
               example:
-                error: "Username 'johndoe' is already taken."
-
+                error: "Invalid dispenser pairing key."
   /api/auth/login:
     post:
       summary: Log in an existing user
