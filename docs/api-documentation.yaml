@@ -13,8 +13,10 @@ paths:
           application/json:
             example:
               username: "johndoe"
+              email: "johndoe@example.com"
               password: "password123"
-              dispenserKey: "DISPENSER_01_PIN"
+              fcm_token: "doijawdoiwndoahdawod"
+              dispenserKey: "12345"
       responses:
         '201':
           description: User registered and paired successfully
@@ -24,15 +26,16 @@ paths:
                 message: "User registered successfully"
                 userId: 1
                 username: "johndoe"
+                email: "johndoe@example.com"
         '403':
           description: Invalid dispenser pairing code
           content:
             application/json:
               example:
                 error: "Invalid dispenser pairing key."
-  /api/auth/login:
+  /api/auth/login/username:
     post:
-      summary: Log in an existing user
+      summary: Log in an existing user with their username
       requestBody:
         required: true
         content:
@@ -47,15 +50,35 @@ paths:
             application/json:
               example:
                 message: "Login successful"
-                userId: 1
-                username: "johndoe"
         '401':
           description: Invalid credentials
           content:
             application/json:
               example:
-                error: "Invalid username or password."
-
+                error: "Invalid credentials."
+  /api/auth/login/email:
+    post:
+      summary: Log in an existing user with their email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              email: "johndoe@example.com"
+              password: "password123"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              example:
+                message: "Login successful"
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              example:
+                error: "Invalid credentials"
   /api/medications:
     get:
       summary: Get all registered medications and compartment assignments
@@ -70,13 +93,13 @@ paths:
                     name: "Metformin"
                     compartment: 1
                     dosagePerIntake: 1
+                    safe_timeframeHours: 2 
                     startDate: "2026-11-10"
                     endDate: "2026-11-24"
-                    isActive: true
                     schedules:
                       - time: "08:00"
                         frequencyType: "daily"
-                        daysOfWeek: []
+                        intervalDays: 0
     post:
       summary: Add a new medication and set its schedule
       requestBody:
@@ -87,9 +110,11 @@ paths:
               name: "Amoxicillin"
               compartment: 2
               dosagePerIntake: 1
-              durationDays: 10
-              frequencyType: "custom"
-              daysOfWeek: ["MON", "WED", "FRI"]
+              safe_timeframeHours: 2
+              startDate: "2026-11-10"
+              endDate: "2026-11-24"
+              frequencyType: "interval"
+              intervalDays: 1
               intakeTimes: ["08:00", "20:00"]
       responses:
         '201':
@@ -123,10 +148,12 @@ paths:
               name: "Amoxicillin"
               compartment: 2
               dosagePerIntake: 1
-              durationDays: 10
-              frequencyType: "custom"
-              daysOfWeek: ["MON", "WED", "FRI"]
-              intakeTimes: ["08:00", "20:00"]
+              safe_timeframeHours: 1
+              startDate: "2026-11-10"
+              endDate: "2026-11-24"
+              frequencyType: "daily"
+              intervalDays: 0
+              intakeTimes: ["09:00", "21:00"]
       responses:
         '200':
           description: Medication updated successfully
@@ -206,15 +233,21 @@ paths:
                         status: "taken"
                         resolvedAt: "2026-11-10T08:04:15Z"
                         pills:
-                          - name: "Metformin"
+                          - id: 1
+                            name: "Metformin"
                             compartment: 1
                             quantity: 1
+                          - id: 2
+                            name: "Amoxicillin"
+                            compartment: 2
+                            quantity: 2
                       - eventId: 102
                         time: "20:00"
                         status: "pending"
                         resolvedAt: null
                         pills:
-                          - name: "Metformin"
+                          - id: 1
+                            name: "Metformin"
                             compartment: 1
                             quantity: 1
                   - date: "2026-11-11"
@@ -224,6 +257,7 @@ paths:
                         status: "pending"
                         resolvedAt: null
                         pills:
-                          - name: "Metformin"
+                          - id: 1
+                            name: "Metformin"
                             compartment: 1
                             quantity: 1
