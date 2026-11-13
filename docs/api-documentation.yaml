@@ -95,6 +95,9 @@ paths:
                     safe_timeframeHours: 2 
                     startDate: "2026-11-10"
                     endDate: "2026-11-24"
+                    scheduled_amount: 100
+                    inserted_amount: 50
+                    current_amount: 42
                     schedules:
                       - time: "08:00"
                         frequencyType: "daily"
@@ -112,6 +115,8 @@ paths:
               safe_timeframeHours: 2
               startDate: "2026-11-10"
               endDate: "2026-11-24"
+              scheduled_amount: 100
+              inserted_amount: 50
               frequencyType: "interval"
               intervalDays: 1
               intakeTimes: ["08:00", "20:00"]
@@ -150,6 +155,9 @@ paths:
               safe_timeframeHours: 1
               startDate: "2026-11-10"
               endDate: "2026-11-24"
+              scheduled_amount: 100
+              inserted_amount: 50
+              current_amount: 42
               frequencyType: "daily"
               intervalDays: 0
               intakeTimes: ["09:00", "21:00"]
