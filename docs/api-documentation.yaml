@@ -6,7 +6,7 @@ info:
 paths:
   /api/auth/register:
     post:
-      summary: Register a new account paired with the dispenser
+      summary: Register a new account
       requestBody:
         required: true
         content:
@@ -16,7 +16,6 @@ paths:
               email: "johndoe@example.com"
               password: "password123"
               fcm_token: "doijawdoiwndoahdawod"
-              dispenserKey: "12345"
       responses:
         '201':
           description: User registered and paired successfully
@@ -27,12 +26,6 @@ paths:
                 userId: 1
                 username: "johndoe"
                 email: "johndoe@example.com"
-        '403':
-          description: Invalid dispenser pairing code
-          content:
-            application/json:
-              example:
-                error: "Invalid dispenser pairing key."
   /api/auth/login/username:
     post:
       summary: Log in an existing user with their username
