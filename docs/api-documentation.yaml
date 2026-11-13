@@ -26,6 +26,12 @@ paths:
                 userId: 1
                 username: "johndoe"
                 email: "johndoe@example.com"
+        '409':
+          description: Email is already taken
+          content:
+            application/json:
+              example:
+                error: "Email is already taken."
   /api/auth/login/username:
     post:
       summary: Log in an existing user with their username
