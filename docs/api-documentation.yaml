@@ -238,7 +238,7 @@ paths:
                       - eventId: 101
                         time: "08:00"
                         status: "taken"
-                        resolvedAt: "2026-11-10T08:04:15Z"
+                        status_updated_at: "2026-11-10T08:04:15Z"
                         pills:
                           - id: 1
                             name: "Metformin"
@@ -251,7 +251,7 @@ paths:
                       - eventId: 102
                         time: "20:00"
                         status: "pending"
-                        resolvedAt: null
+                        status_updated_at: "2026-11-10T08:04:15Z"
                         pills:
                           - id: 1
                             name: "Metformin"
@@ -262,7 +262,7 @@ paths:
                       - eventId: 103
                         time: "08:00"
                         status: "pending"
-                        resolvedAt: null
+                        status_updated_at: "2026-11-10T08:04:15Z"
                         pills:
                           - id: 1
                             name: "Metformin"
