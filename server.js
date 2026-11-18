@@ -8,6 +8,8 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+app.use('/api/auth', require('./src/controllers/auth'));
+
 app.get('/health', async (req, res) => {
   try {
     const [rows] = await db.query('SELECT 1 AS connected');
@@ -16,6 +18,15 @@ app.get('/health', async (req, res) => {
       database: rows[0].connected === 1 ? 'connected' : 'error',
       mqtt: mqttService.client.connected ? 'connected' : 'disconnected'
     });
+  } catch (err) {
+    res.status(500).json({ status: 'error', message: err.message });
+  }
+});
+
+app.get('/test', async (req, res) => {
+  try {
+    await mqttService.sendTestMessage();
+    res.status(200).send();
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });
   }
