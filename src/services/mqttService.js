@@ -2,9 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const mqtt = require('mqtt');
 const db = require('../config/db');
-
-// Use a custom CA file if one is present; otherwise fall back to Node's
-// built-in CA store, which already trusts EMQX Cloud's certificate.
 const caPath = path.join(__dirname, '../../emqxsl-ca.crt');
 const ca = fs.existsSync(caPath) ? [fs.readFileSync(caPath)] : undefined;
 
@@ -36,13 +33,11 @@ client.on('error', (err) => {
   console.error('MQTT connection error:', err);
 });
 
-// 2. Handle incoming messages from the Raspberry Pi
+// 2. Handle incoming messages from the ESP32
 client.on('message', async (topic, payload) => {
   if (topic !== 'pills/status') return;
 
   try {
-    // Expected JSON payload from Raspberry Pi, e.g.:
-    // { "dispense_event_id": 12, "status": "dispensed" }
     const data = JSON.parse(payload.toString());
     console.log('Received pills/status:', data);
 
@@ -52,41 +47,50 @@ client.on('message', async (topic, payload) => {
   }
 });
 
-// 3. Log hardware status updates into MySQL
+const STATUS = {
+  upcoming: 1,
+  pending: 2,
+  lid_opened: 3,
+  taken: 4,  
+  failed: 5,
+  missed: 6 
+};
+
 async function handleStatusUpdate(data) {
-  const { dispense_event_id, status } = data;
-  if (!dispense_event_id) return;
+    const { event_id, status } = data;
+    if (!event_id) {
+        console.warn('pills/status message missing eventid:', data);
+        return;
+    }
 
-  // Map status string to your seeded dispense_status IDs:
-  // 1 = pending, 2 = dispensed, 3 = missed, 4 = failed
-  const statusMap = {
-    dispensed: 2,
-    failed: 4
-  };
-
-  const statusId = statusMap[status];
-  if (!statusId) {
-    console.warn(`Unknown status received: ${status}`);
-    return;
-  }
-
-  await db.execute(
-    `UPDATE dispense_event
-     SET status_id = ?, dispensed_at = IF(? = 2, NOW(), dispensed_at)
+  const [result] = await db.execute(
+    `UPDATE intake_event
+     SET status_id = ?, status_updated_at = NOW()
      WHERE id = ?`,
-    [statusId, statusId, dispense_event_id]
+    [STATUS[status], event_id]
   );
 
-  // TODO: Trigger Firebase Admin SDK push notification here on 'dispensed' or 'failed'
+  if (result.affectedRows === 0) {
+    console.warn(`Invalid transition to '${status}' for intake_event ${event_id}`);
+    return;
+  }
 }
 
-// 4. Publish helpers for your REST API routes and Cron Scheduler
-function publishSchedule(schedulePayload) {
-  return publishJson('pills/schedule', schedulePayload);
+function publishIntake(intakePayload) {
+  return publishJson('pills/intake', intakePayload);
 }
 
-function publishDispense(dispensePayload) {
-  return publishJson('pills/dispense', dispensePayload);
+function sendTestMessage() {
+  const sample = {
+    eventid: 101,
+    timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    safeTimeframeMinutes: 30,
+    actions: [
+      { compartment: 3, quantity: 1 },
+      { compartment: 4, quantity: 2 }
+    ]
+  };
+  return publishIntake(sample);
 }
 
 function publishJson(topic, payloadObject) {
@@ -106,6 +110,6 @@ function publishJson(topic, payloadObject) {
 
 module.exports = {
   client,
-  publishSchedule,
-  publishDispense
+  publishIntake,
+  sendTestMessage
 };
