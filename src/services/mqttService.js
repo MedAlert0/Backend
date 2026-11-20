@@ -80,7 +80,7 @@ function publishIntake(intakePayload) {
   return publishJson('pills/intake', intakePayload);
 }
 
-let testEventId = 102;
+let testEventId = 1000;
 
 function sendTestMessage() {
   const sample = {
@@ -88,6 +88,8 @@ function sendTestMessage() {
     timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     safeTimeframeMinutes: 30,
     actions: [
+    { compartment: 1, quantity: 1 },
+      { compartment: 2, quantity: 2 },
       { compartment: 3, quantity: 1 },
       { compartment: 4, quantity: 2 }
     ]
