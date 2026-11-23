@@ -53,6 +53,39 @@ const FREQUENCY_TYPE_NAMES = Object.fromEntries(
   Object.entries(FREQUENCY_TYPE_IDS).map(([name, id]) => [id, name])
 );
 
+// Parses a positive integer id from a query string value, or returns null.
+function parseId(value) {
+  const id = Number(value);
+  return isPositiveInt(id) ? id : null;
+}
+
+// safe_timeframe is a TIME column, so convert hours to HH:MM:SS.
+const toSafeTimeframe = (hours) => `${String(hours).padStart(2, '0')}:00:00`;
+
+// No unique constraint on compartment, so check for another active medication explicitly.
+async function isCompartmentOccupied(conn, compartment, excludeId = null) {
+  const [rows] = await conn.execute(
+    `SELECT id FROM medication
+     WHERE compartment = ? AND is_active = 1 AND id <> ?
+     LIMIT 1 FOR UPDATE`,
+    [compartment, excludeId ?? 0]
+  );
+  return rows.length > 0;
+}
+
+async function insertSchedules(conn, medicationId, frequencyType, intervalDays, intakeTimes) {
+  const frequencyTypeId = FREQUENCY_TYPE_IDS[frequencyType];
+  const scheduleIntervalDays = frequencyType === 'interval' ? intervalDays : 0;
+  for (const intakeTime of intakeTimes) {
+    await conn.execute(
+      `INSERT INTO medication_schedule
+         (medication_id, intake_time, frequency_type_id, interval_days)
+       VALUES (?, ?, ?, ?)`,
+      [medicationId, intakeTime, frequencyTypeId, scheduleIntervalDays]
+    );
+  }
+}
+
 // GET /api/medications
 router.get('/medications', async (req, res) => {
   try {
@@ -127,42 +160,24 @@ router.post('/medications', async (req, res) => {
     conn = await db.getConnection();
     await conn.beginTransaction();
 
-    // No unique constraint on compartment, so check for an active medication explicitly.
-    const [occupied] = await conn.execute(
-      'SELECT id FROM medication WHERE compartment = ? AND is_active = 1 LIMIT 1 FOR UPDATE',
-      [compartment]
-    );
-    if (occupied.length > 0) {
+    if (await isCompartmentOccupied(conn, compartment)) {
       await conn.rollback();
       return res.status(409).json({
         error: `Compartment ${compartment} is already assigned to an active medication.`,
       });
     }
 
-    // safe_timeframe is a TIME column, so convert hours to HH:MM:SS.
-    const safeTimeframe = `${String(safe_timeframeHours).padStart(2, '0')}:00:00`;
-
     const [medicationResult] = await conn.execute(
       `INSERT INTO medication
          (name, compartment, dosage_per_intake, safe_timeframe,
           start_date, end_date, scheduled_amount, inserted_amount, current_amount)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [name.trim(), compartment, dosagePerIntake, safeTimeframe,
+      [name.trim(), compartment, dosagePerIntake, toSafeTimeframe(safe_timeframeHours),
         startDate, endDate ?? null, scheduled_amount, inserted_amount, inserted_amount]
     );
     const medicationId = medicationResult.insertId;
 
-    const frequencyTypeId = FREQUENCY_TYPE_IDS[frequencyType];
-    const scheduleIntervalDays = frequencyType === 'interval' ? intervalDays : 0;
-
-    for (const intakeTime of intakeTimes) {
-      await conn.execute(
-        `INSERT INTO medication_schedule
-           (medication_id, intake_time, frequency_type_id, interval_days)
-         VALUES (?, ?, ?, ?)`,
-        [medicationId, intakeTime, frequencyTypeId, scheduleIntervalDays]
-      );
-    }
+    await insertSchedules(conn, medicationId, frequencyType, intervalDays, intakeTimes);
 
     await conn.commit();
 
@@ -176,6 +191,99 @@ router.post('/medications', async (req, res) => {
     res.status(500).json({ error: err.message });
   } finally {
     if (conn) conn.release();
+  }
+});
+
+// PUT /api/medications?id=1
+router.put('/medications', async (req, res) => {
+  const id = parseId(req.query.id);
+  if (id == null) {
+    return res.status(400).json({ error: 'id query parameter must be a positive integer.' });
+  }
+
+  const validationError = validateMedication(req.body)
+    ?? (req.body.current_amount !== undefined && !isNonNegativeInt(req.body.current_amount)
+      ? 'current_amount must be a non-negative integer.'
+      : null);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
+  const {
+    name, compartment, dosagePerIntake, safe_timeframeHours,
+    startDate, endDate, scheduled_amount, inserted_amount, current_amount,
+    frequencyType, intervalDays, intakeTimes,
+  } = req.body;
+
+  let conn;
+  try {
+    conn = await db.getConnection();
+    await conn.beginTransaction();
+
+    const [existing] = await conn.execute(
+      'SELECT id FROM medication WHERE id = ? AND is_active = 1 FOR UPDATE',
+      [id]
+    );
+    if (existing.length === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: `Medication with ID ${id} does not exist.` });
+    }
+
+    if (await isCompartmentOccupied(conn, compartment, id)) {
+      await conn.rollback();
+      return res.status(409).json({
+        error: `Compartment ${compartment} is already assigned to another active medication.`,
+      });
+    }
+
+    // current_amount is optional; keep the stored value when it is omitted.
+    await conn.execute(
+      `UPDATE medication
+       SET name = ?, compartment = ?, dosage_per_intake = ?, safe_timeframe = ?,
+           start_date = ?, end_date = ?, scheduled_amount = ?, inserted_amount = ?,
+           current_amount = COALESCE(?, current_amount)
+       WHERE id = ?`,
+      [name.trim(), compartment, dosagePerIntake, toSafeTimeframe(safe_timeframeHours),
+        startDate, endDate ?? null, scheduled_amount, inserted_amount,
+        current_amount ?? null, id]
+    );
+
+    // Replace the whole schedule with the one from the request.
+    await conn.execute('DELETE FROM medication_schedule WHERE medication_id = ?', [id]);
+    await insertSchedules(conn, id, frequencyType, intervalDays, intakeTimes);
+
+    await conn.commit();
+
+    res.json({ message: 'Medication updated successfully', medicationId: id });
+  } catch (err) {
+    console.error('PUT /medications failed:', err);
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
+// DELETE /api/medications?id=1
+// Soft delete: a hard delete would cascade and erase the medication's intake history.
+router.delete('/medications', async (req, res) => {
+  const id = parseId(req.query.id);
+  if (id == null) {
+    return res.status(400).json({ error: 'id query parameter must be a positive integer.' });
+  }
+
+  try {
+    const [result] = await db.execute(
+      'UPDATE medication SET is_active = 0 WHERE id = ? AND is_active = 1',
+      [id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ error: `Medication with ID ${id} does not exist.` });
+    }
+    res.json({ message: 'Medication successfully removed', medicationId: id });
+  } catch (err) {
+    console.error('DELETE /medications failed:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 
