@@ -1,5 +1,9 @@
 const express = require('express');
 const db = require('../config/db');
+const {
+  PATIENT_TIMEZONE, localToUtcMs, toSqlDateTime, todayInTimezone, addDays, daysBetween,
+  isValidDate,
+} = require('../utils/time');
 
 const router = express.Router();
 
@@ -9,14 +13,10 @@ const FREQUENCY_TYPE_IDS = {
 };
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-// Intake times are entered in the patient's local time; events are stored in UTC.
-const PATIENT_TIMEZONE = process.env.PATIENT_TIMEZONE || 'Europe/Berlin';
 // How many days ahead events are generated. Open-ended medications are topped up
 // daily by extendEventHorizon() (call it from the Scheduler).
 const EVENT_HORIZON_DAYS = Number(process.env.EVENT_HORIZON_DAYS) || 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0;
 const isNonNegativeInt = (v) => Number.isInteger(v) && v >= 0;
@@ -33,8 +33,8 @@ function validateMedication(body) {
   if (!isPositiveInt(compartment)) return 'compartment must be a positive integer.';
   if (!isPositiveInt(dosagePerIntake)) return 'dosagePerIntake must be a positive integer.';
   if (!isNonNegativeInt(safe_timeframeHours)) return 'safe_timeframeHours must be a non-negative integer.';
-  if (!DATE_PATTERN.test(startDate ?? '')) return 'startDate must be in YYYY-MM-DD format.';
-  if (endDate != null && !DATE_PATTERN.test(endDate)) return 'endDate must be in YYYY-MM-DD format.';
+  if (!isValidDate(startDate)) return 'startDate must be a valid date in YYYY-MM-DD format.';
+  if (endDate != null && !isValidDate(endDate)) return 'endDate must be a valid date in YYYY-MM-DD format.';
   if (endDate != null && endDate < startDate) return 'endDate cannot be before startDate.';
   if (!isNonNegativeInt(scheduled_amount)) return 'scheduled_amount must be a non-negative integer.';
   if (!isNonNegativeInt(inserted_amount)) return 'inserted_amount must be a non-negative integer.';
@@ -93,49 +93,6 @@ async function insertSchedules(conn, medicationId, frequencyType, intervalDays, 
   }
 }
 
-// ---------------------------------------------------------------------------
-// Date / timezone helpers (no external dependency)
-// ---------------------------------------------------------------------------
-
-// Wall-clock parts of a UTC instant in the given timezone.
-function zonedParts(utcMs, timeZone) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).formatToParts(new Date(utcMs));
-  return Object.fromEntries(parts.map((p) => [p.type, Number(p.value)]));
-}
-
-// Offset (ms) of the timezone from UTC at the given instant, e.g. +3600000 for CET.
-function timezoneOffsetMs(utcMs, timeZone) {
-  const p = zonedParts(utcMs, timeZone);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  return asUtc - Math.floor(utcMs / 1000) * 1000;
-}
-
-// 'YYYY-MM-DD' + 'HH:MM' in the patient's timezone -> UTC epoch ms (DST-aware).
-function localToUtcMs(dateStr, timeStr, timeZone) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [hh, mm] = timeStr.split(':').map(Number);
-  const wall = Date.UTC(y, m - 1, d, hh, mm);
-  const firstGuess = wall - timezoneOffsetMs(wall, timeZone);
-  return wall - timezoneOffsetMs(firstGuess, timeZone);
-}
-
-// UTC epoch ms -> 'YYYY-MM-DD HH:MM:SS' for a DATETIME column.
-const toSqlDateTime = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
-
-function todayInTimezone(timeZone) {
-  const p = zonedParts(Date.now(), timeZone);
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
-}
-
-const addDays = (dateStr, n) =>
-  new Date(Date.parse(`${dateStr}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-
-const daysBetween = (fromStr, toStr) =>
-  Math.round((Date.parse(`${toStr}T00:00:00Z`) - Date.parse(`${fromStr}T00:00:00Z`)) / DAY_MS);
 
 // Does a schedule entry fire on the given date?
 function occursOn(schedule, startDate, dateStr) {
@@ -308,6 +265,7 @@ async function extendEventHorizon() {
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
+
 
 // GET /api/medications
 router.get('/medications', async (req, res) => {
@@ -548,4 +506,3 @@ module.exports = router;
 module.exports.extendEventHorizon = extendEventHorizon;
 module.exports.generateEvents = generateEvents;
 module.exports.removeFutureEvents = removeFutureEvents;
-module.exports._internal = { localToUtcMs, toSqlDateTime, occursOn, addDays, daysBetween };

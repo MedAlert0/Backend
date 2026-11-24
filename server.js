@@ -10,6 +10,7 @@ app.use(express.json());
 
 app.use('/api/auth', require('./src/controllers/auth'));
 app.use('/api', require('./src/controllers/medicine'));
+app.use('/api', require('./src/controllers/schedule'));
 
 app.get('/health', async (req, res) => {
   try {
