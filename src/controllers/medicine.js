@@ -170,7 +170,7 @@ async function generateEvents(conn, med) {
 
 // Removes a medication from its future, still-upcoming events and deletes events
 // that no longer contain any medication. Past events (taken / missed / failed) and
-// events already in progress (pending / lid_opened) are kept as history.
+// events already in progress (pending / started) are kept as history.
 async function removeFutureEvents(conn, medicationId) {
   const statusId = await getUpcomingStatusId(conn);
   const nowSql = toSqlDateTime(Date.now());

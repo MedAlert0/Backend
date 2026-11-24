@@ -50,15 +50,15 @@ client.on('message', async (topic, payload) => {
 const STATUS = {
   upcoming: 1,
   pending: 2,
-  lid_opened: 3,
+  started: 3,
   taken: 4,  
   failed: 5,
   missed: 6 
 };
 
 async function handleStatusUpdate(data) {
-    const { event_id, status } = data;
-    if (!event_id) {
+    const { eventid, status } = data;
+    if (!eventid) {
         console.warn('pills/status message missing eventid:', data);
         return;
     }
@@ -67,17 +67,21 @@ async function handleStatusUpdate(data) {
     `UPDATE intake_event
      SET status_id = ?, status_updated_at = NOW()
      WHERE id = ?`,
-    [STATUS[status], event_id]
+    [STATUS[status], eventid]
   );
 
   if (result.affectedRows === 0) {
-    console.warn(`Invalid transition to '${status}' for intake_event ${event_id}`);
+    console.warn(`Invalid transition to '${status}' for intake_event ${eventid}`);
     return;
   }
 }
 
 function publishIntake(intakePayload) {
   return publishJson('pills/intake', intakePayload);
+}
+
+function publishSchedule(schedulePayload) {
+  return publishJson('pills/schedule', schedulePayload);
 }
 
 let testEventId = 1000;
@@ -115,5 +119,6 @@ function publishJson(topic, payloadObject) {
 module.exports = {
   client,
   publishIntake,
+  publishSchedule,
   sendTestMessage
 };
