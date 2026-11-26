@@ -53,6 +53,7 @@ paths:
             application/json:
               example:
                 message: "Login successful"
+                token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
                 userId: 1
         '401':
           description: Invalid credentials
@@ -81,6 +82,7 @@ paths:
             application/json:
               example:
                 message: "Login successful"
+                token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
                 userId: 1
         '401':
           description: Invalid credentials

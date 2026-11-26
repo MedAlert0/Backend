@@ -73,7 +73,7 @@ router.post('/login/username', async (req, res) => {
     }
     const userId = rows[0].id;
     if (fcm_token) await saveFcmToken(userId, fcm_token);
-    res.json({ message: 'Login successful', token: createToken(rows[0].id)});
+    res.json({ message: 'Login successful', token: createToken(userId), userId });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
