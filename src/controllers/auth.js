@@ -1,6 +1,12 @@
 const express = require('express');
 const db = require('../config/db');
 
+const jwt = require('jsonwebtoken');
+
+function createToken(userId) {
+  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
+}
+
 const router = express.Router();
 
 // POST /api/auth/register
@@ -41,7 +47,7 @@ router.post('/login/username', async (req, res) => {
     if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
-    res.json({ message: 'Login successful' });
+    res.json({ message: 'Login successful', token: createToken(rows[0].id) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -60,7 +66,7 @@ router.post('/login/email', async (req, res) => {
     if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
-    res.json({ message: 'Login successful' });
+    res.json({ message: 'Login successful', token: createToken(rows[0].id) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
