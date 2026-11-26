@@ -13,6 +13,7 @@
 const cron = require('node-cron');
 const db = require('../config/db');
 const mqttService = require('./mqttService');
+const notificationService = require('./notificationService');
 const { PATIENT_TIMEZONE, toSqlDateTime } = require('../utils/time');
 
 // Used when an event's medications have no (or a zero) safe_timeframe.
@@ -172,10 +173,10 @@ async function expireOverdueEvents() {
   }
 }
 
-// Called once per event that becomes missed.
-// Hook point for the Firebase Admin SDK push notification ("On Missed Event").
+// Called once per event that becomes missed: push a "missed dose" alert.
 async function onMissed(event) {
   console.warn(`Intake event ${event.id} scheduled at ${event.scheduledIso} was missed.`);
+  await notificationService.notifyIntakeStatus(event.id, 'missed');
 }
 
 // Sends the upcoming events of the next SCHEDULE_PUSH_HOURS to the device, so it
