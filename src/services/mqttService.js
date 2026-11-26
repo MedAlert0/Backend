@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const mqtt = require('mqtt');
 const db = require('../config/db');
+const notificationService = require('./notificationService');
 const caPath = path.join(__dirname, '../../emqxsl-ca.crt');
 const ca = fs.existsSync(caPath) ? [fs.readFileSync(caPath)] : undefined;
 
@@ -56,23 +57,36 @@ const STATUS = {
   missed: 6 
 };
 
+// Statuses the phone gets a push notification for when the device reports them.
+const NOTIFY_ON_STATUS = new Set(['taken', 'failed']);
+
 async function handleStatusUpdate(data) {
     const { eventid, status } = data;
     if (!eventid) {
         console.warn('pills/status message missing eventid:', data);
         return;
     }
+    if (!(status in STATUS)) {
+        console.warn(`pills/status message with unknown status '${status}':`, data);
+        return;
+    }
 
+  // "status_id <> ?" makes a redelivered (QoS 1) message a no-op, so it never
+  // triggers a second notification.
   const [result] = await db.execute(
     `UPDATE intake_event
      SET status_id = ?, status_updated_at = NOW()
-     WHERE id = ?`,
-    [STATUS[status], eventid]
+     WHERE id = ? AND status_id <> ?`,
+    [STATUS[status], eventid, STATUS[status]]
   );
 
   if (result.affectedRows === 0) {
-    console.warn(`Invalid transition to '${status}' for intake_event ${eventid}`);
+    console.warn(`intake_event ${eventid} not found or already '${status}'`);
     return;
+  }
+
+  if (NOTIFY_ON_STATUS.has(status)) {
+    await notificationService.notifyIntakeStatus(eventid, status);
   }
 }
 

@@ -9,11 +9,31 @@ function createToken(userId) {
 
 const router = express.Router();
 
+const isValidToken = (t) => typeof t === 'string' && t.length > 0 && t.length <= 4096;
+
+// Stores the phone's FCM token for a user (null clears it, e.g. on logout).
+// A token belongs to one phone, so it is removed from any other account first:
+// otherwise a phone that switched accounts would get every alert twice.
+async function saveFcmToken(userId, fcmToken) {
+  if (fcmToken) {
+    await db.execute('UPDATE user SET fcm_token = NULL WHERE fcm_token = ? AND id <> ?', [fcmToken, userId]);
+  }
+  const [result] = await db.execute('UPDATE user SET fcm_token = ? WHERE id = ?', [fcmToken, userId]);
+  return result.affectedRows > 0;
+}
+
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   const { username, email, password, fcm_token } = req.body;
 
+  if (fcm_token != null && !isValidToken(fcm_token)) {
+    return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
+  }
+
   try {
+    if (fcm_token) {
+      await db.execute('UPDATE user SET fcm_token = NULL WHERE fcm_token = ?', [fcm_token]);
+    }
     const [result] = await db.execute(
       'INSERT INTO user (username, email, password_hash, fcm_token) VALUES (?, ?, ?, ?)',
       [username, email, password, fcm_token || null]
@@ -36,7 +56,11 @@ router.post('/register', async (req, res) => {
 
 // POST /api/auth/login/username
 router.post('/login/username', async (req, res) => {
-  const { username, password } = req.body;
+  const { username, password, fcm_token } = req.body;
+
+  if (fcm_token != null && !isValidToken(fcm_token)) {
+    return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
+  }
 
   try {
     const [rows] = await db.execute(
@@ -47,7 +71,9 @@ router.post('/login/username', async (req, res) => {
     if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
-    res.json({ message: 'Login successful', token: createToken(rows[0].id) });
+    const userId = rows[0].id;
+    if (fcm_token) await saveFcmToken(userId, fcm_token);
+    res.json({ message: 'Login successful', token: createToken(rows[0].id)});
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -55,7 +81,11 @@ router.post('/login/username', async (req, res) => {
 
 // POST /api/auth/login/email
 router.post('/login/email', async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, fcm_token } = req.body;
+
+  if (fcm_token != null && !isValidToken(fcm_token)) {
+    return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
+  }
 
   try {
     const [rows] = await db.execute(
@@ -66,7 +96,32 @@ router.post('/login/email', async (req, res) => {
     if (rows.length === 0) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
-    res.json({ message: 'Login successful', token: createToken(rows[0].id) });
+    const userId = rows[0].id;
+    if (fcm_token) await saveFcmToken(userId, fcm_token);
+    res.json({ message: 'Login successful', token: createToken(rows[0].id), userId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT /api/auth/fcm-token
+// Registers (or with fcm_token: null, removes) the phone's push notification token.
+// TODO(security): take the user id from the auth token instead of the body.
+router.put('/fcm-token', async (req, res) => {
+  const { userId, fcm_token } = req.body;
+
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ error: 'userId must be a positive integer.' });
+  }
+  if (fcm_token !== null && !isValidToken(fcm_token)) {
+    return res.status(400).json({ error: 'fcm_token must be a non-empty string or null.' });
+  }
+
+  try {
+    if (!(await saveFcmToken(userId, fcm_token))) {
+      return res.status(404).json({ error: `User with ID ${userId} does not exist.` });
+    }
+    res.json({ message: fcm_token ? 'FCM token saved' : 'FCM token removed' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

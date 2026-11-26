@@ -4,6 +4,7 @@ const cors = require('cors');
 const db = require('./src/config/db');
 const mqttService = require('./src/services/mqttService');
 const requireAuth = require('./src/middleware/auth');
+const notificationService = require('./src/services/notificationService');
 
 const app = express();
 app.use(cors());
@@ -12,6 +13,7 @@ app.use(express.json());
 app.use('/api/auth', require('./src/controllers/auth'));
 app.use('/api', requireAuth, require('./src/controllers/medicine'));
 app.use('/api', requireAuth, require('./src/controllers/schedule'));
+app.use('/api', require('./src/controllers/notifications'));
 
 app.get('/health', async (req, res) => {
   try {
@@ -19,7 +21,8 @@ app.get('/health', async (req, res) => {
     res.json({
       status: 'ok',
       database: rows[0].connected === 1 ? 'connected' : 'error',
-      mqtt: mqttService.client.connected ? 'connected' : 'disconnected'
+      mqtt: mqttService.client.connected ? 'connected' : 'disconnected',
+      notifications: notificationService.isEnabled() ? 'enabled' : 'disabled'
     });
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });

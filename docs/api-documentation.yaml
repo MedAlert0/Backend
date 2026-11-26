@@ -42,6 +42,10 @@ paths:
             example:
               username: "johndoe"
               password: "password123"
+              fcm_token: "doijawdoiwndoahdawod"
+      description: >
+        fcm_token is optional. When given, it is stored for the user (and removed
+        from any other account) so this phone receives push notifications.
       responses:
         '200':
           description: Login successful
@@ -49,6 +53,7 @@ paths:
             application/json:
               example:
                 message: "Login successful"
+                userId: 1
         '401':
           description: Invalid credentials
           content:
@@ -65,6 +70,10 @@ paths:
             example:
               email: "johndoe@example.com"
               password: "password123"
+              fcm_token: "doijawdoiwndoahdawod"
+      description: >
+        fcm_token is optional. When given, it is stored for the user (and removed
+        from any other account) so this phone receives push notifications.
       responses:
         '200':
           description: Login successful
@@ -72,12 +81,78 @@ paths:
             application/json:
               example:
                 message: "Login successful"
+                userId: 1
         '401':
           description: Invalid credentials
           content:
             application/json:
               example:
                 error: "Invalid credentials"
+  /api/auth/fcm-token:
+    put:
+      summary: Register or remove the phone's push notification (FCM) token
+      description: >
+        Called by the app on login, whenever Firebase rotates the token, and on
+        logout (with fcm_token null). A token is only kept on one account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              userId: 1
+              fcm_token: "doijawdoiwndoahdawod"
+      responses:
+        '200':
+          description: Token saved (or removed when fcm_token is null)
+          content:
+            application/json:
+              example:
+                message: "FCM token saved"
+        '400':
+          description: Invalid userId or fcm_token
+          content:
+            application/json:
+              example:
+                error: "userId must be a positive integer."
+        '404':
+          description: User not found
+          content:
+            application/json:
+              example:
+                error: "User with ID 1 does not exist."
+  /api/notifications/test:
+    post:
+      summary: Send a test push notification
+      description: Without userId the notification goes to every registered phone.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            example:
+              userId: 1
+      responses:
+        '200':
+          description: Notification sent
+          content:
+            application/json:
+              example:
+                message: "Test notification sent"
+                sent: 1
+                failed: 0
+        '404':
+          description: No registered phone received it
+          content:
+            application/json:
+              example:
+                error: "No device received the notification."
+                sent: 0
+                failed: 0
+        '503':
+          description: Firebase credentials are not configured on the server
+          content:
+            application/json:
+              example:
+                error: "Push notifications are not configured on the server."
   /api/medications:
     get:
       summary: Get all registered medications and compartment assignments
