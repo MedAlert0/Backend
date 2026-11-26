@@ -1,6 +1,12 @@
 const express = require('express');
 const db = require('../config/db');
 
+const jwt = require('jsonwebtoken');
+
+function createToken(userId) {
+  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
+}
+
 const router = express.Router();
 
 const isValidToken = (t) => typeof t === 'string' && t.length > 0 && t.length <= 4096;
@@ -67,7 +73,7 @@ router.post('/login/username', async (req, res) => {
     }
     const userId = rows[0].id;
     if (fcm_token) await saveFcmToken(userId, fcm_token);
-    res.json({ message: 'Login successful', userId });
+    res.json({ message: 'Login successful', token: createToken(rows[0].id)});
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -92,7 +98,7 @@ router.post('/login/email', async (req, res) => {
     }
     const userId = rows[0].id;
     if (fcm_token) await saveFcmToken(userId, fcm_token);
-    res.json({ message: 'Login successful', userId });
+    res.json({ message: 'Login successful', token: createToken(rows[0].id), userId });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

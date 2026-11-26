@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const db = require('./src/config/db');
 const mqttService = require('./src/services/mqttService');
+const requireAuth = require('./src/middleware/auth');
 const notificationService = require('./src/services/notificationService');
 
 const app = express();
@@ -10,8 +11,8 @@ app.use(cors());
 app.use(express.json());
 
 app.use('/api/auth', require('./src/controllers/auth'));
-app.use('/api', require('./src/controllers/medicine'));
-app.use('/api', require('./src/controllers/schedule'));
+app.use('/api', requireAuth, require('./src/controllers/medicine'));
+app.use('/api', requireAuth, require('./src/controllers/schedule'));
 app.use('/api', require('./src/controllers/notifications'));
 
 app.get('/health', async (req, res) => {
