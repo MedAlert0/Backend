@@ -13,6 +13,7 @@ app.use(express.json());
 app.use('/api/auth', require('./src/controllers/auth'));
 app.use('/api', requireAuth, require('./src/controllers/medicine'));
 app.use('/api', requireAuth, require('./src/controllers/schedule'));
+app.use('/api', requireAuth, require('./src/controllers/compartment').createCompartmentRouter(mqttService));
 app.use('/api', require('./src/controllers/notifications'));
 
 app.get('/health', async (req, res) => {
