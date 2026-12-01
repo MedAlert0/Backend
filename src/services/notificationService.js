@@ -47,7 +47,7 @@ function getMessaging() {
     messaging = admin.messaging();
     console.log('Firebase Admin SDK initialized.');
   } catch (err) {
-    console.error('Failed to initialize Firebase Admin SDK:', err.message);
+    console.error('Problem to initialize Firebase Admin SDK:', err.message);
   }
   return messaging;
 }
@@ -81,11 +81,11 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
   const fcm = getMessaging();
   if (!fcm) {
     console.log(`[notification skipped, FCM disabled] ${title}: ${body}`);
-    return { sent: 0, failed: 0 };
+    return { sent: 0, problem: 0 };
   }
   if (tokens.length === 0) {
     console.log(`[notification skipped, no registered devices] ${title}: ${body}`);
-    return { sent: 0, failed: 0 };
+    return { sent: 0, problem: 0 };
   }
 
   try {
@@ -102,7 +102,7 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
     const deadTokens = [];
     response.responses.forEach((r, i) => {
       if (r.success) return;
-      console.warn(`FCM send failed for a device: ${r.error?.code} ${r.error?.message}`);
+      console.warn(`FCM send problem for a device: ${r.error?.code} ${r.error?.message}`);
       if (DEAD_TOKEN_CODES.has(r.error?.code)) deadTokens.push(tokens[i]);
     });
     if (deadTokens.length > 0) {
@@ -111,10 +111,10 @@ async function sendToTokens(tokens, { title, body, data = {} }) {
     }
 
     console.log(`Notification "${title}" sent to ${response.successCount}/${tokens.length} device(s).`);
-    return { sent: response.successCount, failed: response.failureCount };
+    return { sent: response.successCount, problem: response.failureCount };
   } catch (err) {
-    console.error('Failed to send notification:', err.message);
-    return { sent: 0, failed: tokens.length };
+    console.error('Problem to send notification:', err.message);
+    return { sent: 0, problem: tokens.length };
   }
 }
 
@@ -122,8 +122,8 @@ async function sendToAll(message) {
   try {
     return await sendToTokens(await getAllTokens(), message);
   } catch (err) {
-    console.error('Failed to load FCM tokens:', err.message);
-    return { sent: 0, failed: 0 };
+    console.error('Problem to load FCM tokens:', err.message);
+    return { sent: 0, problem: 0 };
   }
 }
 
@@ -148,7 +148,7 @@ async function getMedicationNames(eventId) {
     );
     return rows.map((r) => r.name).join(', ');
   } catch (err) {
-    console.error(`Failed to load medications of event ${eventId}:`, err.message);
+    console.error(`Problem to load medications of event ${eventId}:`, err.message);
     return '';
   }
 }
@@ -158,13 +158,9 @@ const TEMPLATES = {
     title: 'Missed dose',
     body: meds ? `The dose of ${meds} was not taken in time.` : 'A scheduled dose was not taken in time.',
   }),
-  taken: (meds) => ({
-    title: 'Dose taken',
-    body: meds ? `Taken on time: ${meds}.` : 'The scheduled dose was taken.',
-  }),
-  failed: (meds) => ({
+  problem: (meds) => ({
     title: 'Dose not taken',
-    body: meds ? `The dose of ${meds} was marked as not taken.` : 'A scheduled dose was marked as not taken.',
+    body: meds ? `The dose of ${meds} was marked as problem.` : 'A scheduled dose was marked as problem.',
   }),
 };
 

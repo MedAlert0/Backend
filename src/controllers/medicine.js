@@ -169,7 +169,7 @@ async function generateEvents(conn, med) {
 }
 
 // Removes a medication from its future, still-upcoming events and deletes events
-// that no longer contain any medication. Past events (taken / missed / failed) and
+// that no longer contain any medication. Past events (taken / missed / problem) and
 // events already in progress (pending / started) are kept as history.
 async function removeFutureEvents(conn, medicationId) {
   const statusId = await getUpcomingStatusId(conn);
@@ -318,7 +318,7 @@ router.get('/medications', async (req, res) => {
       })),
     });
   } catch (err) {
-    console.error('GET /medications failed:', err);
+    console.error('GET /medications problem:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -376,7 +376,7 @@ router.post('/medications', async (req, res) => {
       medicationId,
     });
   } catch (err) {
-    console.error('POST /medications failed:', err);
+    console.error('POST /medications problem:', err);
     if (conn) await conn.rollback().catch(() => {});
     res.status(500).json({ error: err.message });
   } finally {
@@ -458,7 +458,7 @@ router.put('/medications', async (req, res) => {
 
     res.json({ message: 'Medication updated successfully', medicationId: id });
   } catch (err) {
-    console.error('PUT /medications failed:', err);
+    console.error('PUT /medications problem:', err);
     if (conn) await conn.rollback().catch(() => {});
     res.status(500).json({ error: err.message });
   } finally {
@@ -494,7 +494,7 @@ router.delete('/medications', async (req, res) => {
     await conn.commit();
     res.json({ message: 'Medication successfully removed', medicationId: id });
   } catch (err) {
-    console.error('DELETE /medications failed:', err);
+    console.error('DELETE /medications problem:', err);
     if (conn) await conn.rollback().catch(() => {});
     res.status(500).json({ error: err.message });
   } finally {
