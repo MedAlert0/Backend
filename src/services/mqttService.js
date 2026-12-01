@@ -109,6 +109,16 @@ function publishSchedule(schedulePayload) {
   return publishJson('pills/schedule', schedulePayload);
 }
 
+// Opens or closes compartments on demand (e.g. for refilling): action is 'open' or 'close'.
+function publishCompartments(action, compartments) {
+  if (action !== 'open' && action !== 'close') {
+    return Promise.reject(new Error(`Unknown compartment action '${action}'.`));
+  }
+  return publishJson(`pills/${action}`, { compartments });
+}
+
+const isConnected = () => client.connected;
+
 let testEventId = 1000;
 
 function sendTestMessage() {
@@ -147,5 +157,7 @@ module.exports = {
   publishIntake,
   publishStatus,
   publishSchedule,
+  publishCompartments,
+  isConnected,
   sendTestMessage
 };

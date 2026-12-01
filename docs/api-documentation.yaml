@@ -345,3 +345,93 @@ paths:
                             name: "Metformin"
                             compartment: 1
                             quantity: 1
+  /api/compartments/open:
+    post:
+      summary: Open one or more pill box compartments
+      description: >
+        Opens compartments on demand, e.g. for refilling. Publishes
+        {"deviceName":"Backend","compartments":[...]} on the MQTT topic pills/open (QoS 1).
+        Compartments 1-6 = A-F. Nothing is published when the request is invalid.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              compartments: [1, 3, 5]
+      responses:
+        '200':
+          description: Command sent to the pill box
+          content:
+            application/json:
+              example:
+                message: "sent"
+                action: "open"
+                compartments: [1, 3, 5]
+        '400':
+          description: compartments missing, not an array, empty, out of range (not an integer 1-6) or duplicated
+          content:
+            application/json:
+              example:
+                error: "Invalid compartment 7: must be an integer from 1 to 6."
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              example:
+                error: "Not logged in."
+        '503':
+          description: MQTT broker not connected, or the publish failed
+          content:
+            application/json:
+              example:
+                error: "The pill box broker is not connected. Try again later."
+  /api/compartments/close:
+    post:
+      summary: Close one or more pill box compartments
+      description: >
+        Closes compartments, e.g. after refilling. Publishes
+        {"deviceName":"Backend","compartments":[...]} on the MQTT topic pills/close (QoS 1).
+        Compartments 1-6 = A-F. Nothing is published when the request is invalid.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              compartments: [2, 4]
+      responses:
+        '200':
+          description: Command sent to the pill box
+          content:
+            application/json:
+              example:
+                message: "sent"
+                action: "close"
+                compartments: [2, 4]
+        '400':
+          description: compartments missing, not an array, empty, out of range (not an integer 1-6) or duplicated
+          content:
+            application/json:
+              example:
+                error: "Duplicate compartment 2."
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              example:
+                error: "Invalid or expired token."
+        '503':
+          description: MQTT broker not connected, or the publish failed
+          content:
+            application/json:
+              example:
+                error: "Could not send the close command to the pill box."
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
