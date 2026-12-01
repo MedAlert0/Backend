@@ -8,12 +8,12 @@ The server sends push notifications through the Firebase Admin SDK
 
 | Event | Trigger |
 | --- | --- |
-| Missed dose | Scheduler: the safe window expired without taken / failed |
-| Dose taken | ESP32 reports `taken` on `pills/status` |
-| Dose not taken | ESP32 reports `failed` on `pills/status` |
+| Missed dose | Scheduler: the safe window expired without taken / problem |
+| Dose not taken | ESP32 reports `problem` on `pills/status` |
 
 Medications are not linked to a user (one shared pill box), so every user with
-a registered `fcm_token` receives the alerts. Tokens FCM reports as expired are
+a registered `fcm_token` receives the alerts. A taken dose sends no
+notification. Tokens FCM reports as expired are
 removed automatically.
 
 ### Configuration

@@ -80,7 +80,7 @@ router.get('/schedule', async (req, res) => {
 
     res.json({ days });
   } catch (err) {
-    console.error('GET /schedule failed:', err);
+    console.error('GET /schedule problem:', err);
     res.status(500).json({ error: err.message });
   }
 });

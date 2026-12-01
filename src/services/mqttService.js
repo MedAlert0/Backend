@@ -6,6 +6,9 @@ const notificationService = require('./notificationService');
 const caPath = path.join(__dirname, '../../emqxsl-ca.crt');
 const ca = fs.existsSync(caPath) ? [fs.readFileSync(caPath)] : undefined;
 
+// Sender name the server puts in its MQTT messages.
+const DEVICE_NAME = 'Backend';
+
 const client = mqtt.connect(process.env.MQTT_BROKER_URL, {
   clientId: `medalert_server_${Math.random().toString(16).substring(2, 8)}`,
   username: process.env.MQTT_USERNAME,
@@ -21,7 +24,7 @@ client.on('connect', () => {
 
   client.subscribe('pills/status', { qos: 1 }, (err) => {
     if (err) {
-      console.error('Failed to subscribe to pills/status:', err);
+      console.error('Problem to subscribe to pills/status:', err);
     } else {
       console.log('Subscribed to topic: pills/status');
     }
@@ -40,6 +43,8 @@ client.on('message', async (topic, payload) => {
 
   try {
     const data = JSON.parse(payload.toString());
+    // The server is subscribed to the topic it publishes "missed" on: skip its own messages.
+    if (data.deviceName === DEVICE_NAME) return;
     console.log('Received pills/status:', data);
 
     await handleStatusUpdate(data);
@@ -53,12 +58,13 @@ const STATUS = {
   pending: 2,
   started: 3,
   taken: 4,  
-  failed: 5,
+  problem: 5,
   missed: 6 
 };
 
 // Statuses the phone gets a push notification for when the device reports them.
-const NOTIFY_ON_STATUS = new Set(['taken', 'failed']);
+// A taken dose needs no alert; missed doses are notified by the scheduler.
+const NOTIFY_ON_STATUS = new Set(['problem']);
 
 async function handleStatusUpdate(data) {
     const { eventid, status } = data;
@@ -88,6 +94,11 @@ async function handleStatusUpdate(data) {
   if (NOTIFY_ON_STATUS.has(status)) {
     await notificationService.notifyIntakeStatus(eventid, status);
   }
+}
+
+// Tells the pill box about a status the server decided (e.g. "missed", so it stops alarming).
+function publishStatus(statusPayload) {
+  return publishJson('pills/status', statusPayload);
 }
 
 function publishIntake(intakePayload) {
@@ -121,7 +132,8 @@ function publishJson(topic, payloadObject) {
       return reject(new Error('MQTT client is not connected'));
     }
 
-    const message = JSON.stringify(payloadObject);
+    // Every message the server publishes carries its sender name.
+    const message = JSON.stringify({ deviceName: DEVICE_NAME, ...payloadObject });
     client.publish(topic, message, { qos: 1 }, (err) => {
       if (err) return reject(err);
       console.log(`Published to ${topic}:`, message);
@@ -133,6 +145,7 @@ function publishJson(topic, payloadObject) {
 module.exports = {
   client,
   publishIntake,
+  publishStatus,
   publishSchedule,
   sendTestMessage
 };

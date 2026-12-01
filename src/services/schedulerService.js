@@ -3,7 +3,7 @@
 //   upcoming --(scheduled time reached)--> pending   + dispense command to the ESP32
 //   pending / started --(safe window expires)--> missed  + missed notification
 //
-// pending -> started -> taken / failed is reported by the ESP32 over pills/status
+// pending -> started -> taken / problem is reported by the ESP32 over pills/status
 // and handled in mqttService.
 //
 // Jobs:
@@ -152,14 +152,14 @@ async function dispatchDueEvents() {
       console.log(`Intake event ${event.id} is now pending (dispense command sent).`);
     } catch (err) {
       // The device never got the command: put the event back so the next tick retries.
-      console.error(`Failed to send dispense command for event ${event.id}:`, err.message);
+      console.error(`Problem to send dispense command for event ${event.id}:`, err.message);
       await transition(event.id, [status.pending], status.upcoming);
     }
   }
 }
 
 // pending / started -> missed once the safe window has passed without the
-// device reporting taken or failed.
+// device reporting taken or problem.
 async function expireOverdueEvents() {
   const status = await getStatusIds();
   const nowMs = Date.now();
@@ -173,9 +173,16 @@ async function expireOverdueEvents() {
   }
 }
 
-// Called once per event that becomes missed: push a "missed dose" alert.
+// Called once per event that becomes missed: tell the pill box (so it stops
+// alarming) and push a "missed dose" alert to the phones.
 async function onMissed(event) {
   console.warn(`Intake event ${event.id} scheduled at ${event.scheduledIso} was missed.`);
+  try {
+    await mqttService.publishStatus({ eventid: event.id, status: 'missed' });
+  } catch (err) {
+    // The phones must still be alerted even if the broker is unreachable.
+    console.error(`Problem to send missed status for event ${event.id}:`, err.message);
+  }
   await notificationService.notifyIntakeStatus(event.id, 'missed');
 }
 
@@ -216,13 +223,13 @@ async function tick() {
     await dispatchDueEvents();
     await expireOverdueEvents();
   } catch (err) {
-    console.error('Scheduler tick failed:', err);
+    console.error('Scheduler tick problem:', err);
   } finally {
     tickRunning = false;
   }
 }
 
-const logError = (label) => (err) => console.error(`${label} failed:`, err.message);
+const logError = (label) => (err) => console.error(`${label} problem:`, err.message);
 
 let tasks = [];
 function start() {

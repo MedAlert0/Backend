@@ -140,7 +140,7 @@ paths:
               example:
                 message: "Test notification sent"
                 sent: 1
-                failed: 0
+                problem: 0
         '404':
           description: No registered phone received it
           content:
@@ -148,7 +148,7 @@ paths:
               example:
                 error: "No device received the notification."
                 sent: 0
-                failed: 0
+                problem: 0
         '503':
           description: Firebase credentials are not configured on the server
           content:
