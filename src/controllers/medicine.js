@@ -506,6 +506,60 @@ router.delete('/medications', async (req, res) => {
   }
 });
 
+// POST /api/medications/refill   body: { "medicationId": 1, "amount": 30 }
+// Pills were put into the medication's compartment: amount is added to
+// current_amount, and inserted_amount becomes the new total in the compartment
+// (pills left + amount), e.g. 3 left + 30 refilled -> 33 / 33.
+router.post('/medications/refill', async (req, res) => {
+  const { medicationId, amount } = req.body || {};
+  if (!isPositiveInt(medicationId)) {
+    return res.status(400).json({ error: 'medicationId must be a positive integer.' });
+  }
+  if (!isPositiveInt(amount)) {
+    return res.status(400).json({ error: 'amount must be a positive integer.' });
+  }
+
+  let conn;
+  try {
+    conn = await db.getConnection();
+    await conn.beginTransaction();
+
+    // MySQL applies SET left to right: inserted_amount is computed from the old
+    // current_amount before current_amount itself changes, so both end up equal.
+    const [result] = await conn.execute(
+      `UPDATE medication
+       SET inserted_amount = COALESCE(current_amount, 0) + ?,
+           current_amount = COALESCE(current_amount, 0) + ?
+       WHERE id = ? AND is_active = 1`,
+      [amount, amount, medicationId]
+    );
+    if (result.affectedRows === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: `Medication with ID ${medicationId} does not exist.` });
+    }
+
+    const [rows] = await conn.execute(
+      'SELECT current_amount, inserted_amount FROM medication WHERE id = ?',
+      [medicationId]
+    );
+    await conn.commit();
+
+    console.log(`Medication ${medicationId} refilled with ${amount} pills (${rows[0].current_amount} now).`);
+    res.json({
+      message: 'Medication refilled',
+      medicationId,
+      inserted_amount: rows[0].inserted_amount,
+      current_amount: rows[0].current_amount,
+    });
+  } catch (err) {
+    console.error('POST /medications/refill problem:', err);
+    if (conn) await conn.rollback().catch(() => {});
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
 module.exports = router;
 module.exports.extendEventHorizon = extendEventHorizon;
 module.exports.generateEvents = generateEvents;
