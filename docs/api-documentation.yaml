@@ -287,6 +287,52 @@ paths:
               example:
                 error: "Medication with ID 1 does not exist."
 
+  /api/medications/refill:
+    post:
+      summary: Refill a medication's compartment
+      description: >
+        Records that pills were put into the medication's compartment. amount is
+        added to current_amount, and inserted_amount is set to the new total
+        (pills left + amount), so both are equal after a refill: 3 left + 30
+        refilled gives 33 / 33. scheduled_amount is not changed.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              medicationId: 1
+              amount: 30
+      responses:
+        '200':
+          description: Medication refilled
+          content:
+            application/json:
+              example:
+                message: "Medication refilled"
+                medicationId: 1
+                inserted_amount: 33
+                current_amount: 33
+        '400':
+          description: medicationId or amount is not a positive integer
+          content:
+            application/json:
+              example:
+                error: "amount must be a positive integer."
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              example:
+                error: "Not logged in."
+        '404':
+          description: Medication not found or deleted
+          content:
+            application/json:
+              example:
+                error: "Medication with ID 1 does not exist."
+
   /api/schedule:
     get:
       summary: Get scheduled doses and adherence status within a date range
