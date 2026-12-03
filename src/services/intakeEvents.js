@@ -53,7 +53,13 @@ const LOW_STOCK_DOSES = Number(process.env.LOW_STOCK_DOSES) || 3;
 // otherwise null. Only the crossing counts, so each alert is sent once and a
 // refill (which moves the count back above the line) re-arms it.
 // Empty = not enough pills left for one dose.
-function stockAlert(before, after, dosePerIntake) {
+//
+// `firstDoseAfterFill`: the compartment was just filled (current_amount still
+// equals inserted_amount). It then counts as starting above every line, so a
+// compartment filled with only a few doses (e.g. 9 pills of a 3-pill dose) still
+// gets its alert on the first dose instead of never.
+function stockAlert(before, after, dosePerIntake, firstDoseAfterFill = false) {
+  if (firstDoseAfterFill) before = Infinity;
   const emptyBelow = dosePerIntake;
   const lowAtOrBelow = dosePerIntake * LOW_STOCK_DOSES;
   if (before >= emptyBelow && after < emptyBelow) return 'empty';
@@ -77,6 +83,7 @@ async function markTaken(eventId, fromNames) {
 
     const [pills] = await conn.query(
       `SELECT m.id, m.name, m.current_amount AS currentAmount,
+              m.inserted_amount AS insertedAmount,
               m.dosage_per_intake AS dosePerIntake, iem.quantity
        FROM intake_event_medication iem
        JOIN medication m ON m.id = iem.medication_id
@@ -101,7 +108,8 @@ async function markTaken(eventId, fromNames) {
       if (p.currentAmount < p.quantity) {
         console.warn(`Medication ${p.id} (${p.name}) had only ${p.currentAmount} pills for a dose of ${p.quantity}: the count is off.`);
       }
-      const alert = stockAlert(p.currentAmount, left, p.dosePerIntake);
+      const alert = stockAlert(p.currentAmount, left, p.dosePerIntake,
+        p.currentAmount === p.insertedAmount);
       if (alert) alerts.push({ medicationId: p.id, name: p.name, left, alert });
     }
     return alerts;
