@@ -4,7 +4,7 @@ const path = require('path');
 const mqtt = require('mqtt');
 const notificationService = require('./notificationService');
 const pillboxService = require('./pillboxService');
-const { BOX_TRANSITIONS, transition } = require('./intakeEvents');
+const { BOX_TRANSITIONS, transition, markTaken } = require('./intakeEvents');
 const { toIsoSeconds } = require('../utils/time');
 
 const caPath = path.join(__dirname, '../../emqxsl-ca.crt');
@@ -74,7 +74,11 @@ async function handleStatusEvent(data) {
   }
 
   // Unknown events, repeats (QoS 1) and transitions that aren't allowed change nothing.
-  if (!(await transition(eventId, allowedFrom, status))) {
+  // A taken dose also subtracts its pills from the medications' current_amount.
+  const changed = status === 'taken'
+    ? await markTaken(eventId, allowedFrom)
+    : await transition(eventId, allowedFrom, status);
+  if (!changed) {
     console.warn(`event/status '${status}' ignored: intake_event ${eventId} not found or not in ${allowedFrom.join(' / ')}`);
     return;
   }
