@@ -158,13 +158,9 @@ const TEMPLATES = {
     title: 'Missed dose',
     body: meds ? `The dose of ${meds} was not taken in time.` : 'A scheduled dose was not taken in time.',
   }),
-  problem: (meds) => ({
-    title: 'Dose not taken',
-    body: meds ? `The dose of ${meds} was marked as problem.` : 'A scheduled dose was marked as problem.',
-  }),
 };
 
-// Notifies every registered device that an intake event reached a final status.
+// Notifies every registered device that an intake event was missed.
 async function notifyIntakeStatus(eventId, status) {
   const template = TEMPLATES[status];
   if (!template) return;
@@ -175,10 +171,24 @@ async function notifyIntakeStatus(eventId, status) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Pill box notifications
+// ---------------------------------------------------------------------------
+
+// Sent once when the box reports a new fault (state/fault, active: true).
+async function notifyBoxFault() {
+  await sendToAll({
+    title: 'Pill box needs attention',
+    body: 'The pill box reported a problem. Its lids now have to be opened by hand.',
+    data: { type: 'box_fault' },
+  });
+}
+
 module.exports = {
   ANDROID_CHANNEL_ID,
   isEnabled: () => getMessaging() !== null,
   sendToAll,
   sendToUser,
   notifyIntakeStatus,
+  notifyBoxFault,
 };

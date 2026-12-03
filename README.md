@@ -1,5 +1,9 @@
 # Backend
 
+MQTT topics and payloads: [docs/mqtt-spec.md](docs/mqtt-spec.md).
+
+Database changes for the current MQTT spec: run
+[docs/migrations/2026-12-03-mqtt-spec.sql](docs/migrations/2026-12-03-mqtt-spec.sql) once.
 
 ## Push notifications (FCM)
 
@@ -8,8 +12,8 @@ The server sends push notifications through the Firebase Admin SDK
 
 | Event | Trigger |
 | --- | --- |
-| Missed dose | Scheduler: the safe window expired without taken / problem |
-| Dose not taken | ESP32 reports `problem` on `pills/status` |
+| Missed dose | The pill box reports `missed` on `event/status`, or the scheduler marks the dose missed 2 minutes after its deadline |
+| Pill box needs attention | The pill box reports a new fault on `state/fault` |
 
 Medications are not linked to a user (one shared pill box), so every user with
 a registered `fcm_token` receives the alerts. A taken dose sends no

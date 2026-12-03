@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('../config/db');
+const { scheduleChanged } = require('../services/schedulerService');
 const {
   PATIENT_TIMEZONE, localToUtcMs, toSqlDateTime, todayInTimezone, addDays, daysBetween,
   isValidDate,
@@ -169,7 +170,7 @@ async function generateEvents(conn, med) {
 }
 
 // Removes a medication from its future, still-upcoming events and deletes events
-// that no longer contain any medication. Past events (taken / missed / problem) and
+// that no longer contain any medication. Past events (taken / missed) and
 // events already in progress (pending / started) are kept as history.
 async function removeFutureEvents(conn, medicationId) {
   const statusId = await getUpcomingStatusId(conn);
@@ -370,6 +371,7 @@ router.post('/medications', async (req, res) => {
     });
 
     await conn.commit();
+    scheduleChanged();
 
     res.status(201).json({
       message: 'Medication registered',
@@ -455,6 +457,7 @@ router.put('/medications', async (req, res) => {
     });
 
     await conn.commit();
+    scheduleChanged();
 
     res.json({ message: 'Medication updated successfully', medicationId: id });
   } catch (err) {
@@ -492,6 +495,7 @@ router.delete('/medications', async (req, res) => {
     await removeFutureEvents(conn, id);
 
     await conn.commit();
+    scheduleChanged();
     res.json({ message: 'Medication successfully removed', medicationId: id });
   } catch (err) {
     console.error('DELETE /medications problem:', err);

@@ -286,6 +286,8 @@ paths:
   /api/schedule:
     get:
       summary: Get scheduled doses and adherence status within a date range
+      description: >
+        status is one of upcoming, pending, started, taken, missed.
       parameters:
         - name: from
           in: query
@@ -350,7 +352,8 @@ paths:
       summary: Open one or more pill box compartments
       description: >
         Opens compartments on demand, e.g. for refilling. Publishes
-        {"deviceName":"Backend","compartments":[...]} on the MQTT topic pills/open (QoS 1).
+        {"action":"open","compartments":[...],"sentAt":"..."} on the MQTT topic
+        medalert/pillbox1/command/lids (QoS 1). See docs/mqtt-spec.md.
         Compartments 1-6 = A-F. Nothing is published when the request is invalid.
       security:
         - bearerAuth: []
@@ -392,7 +395,8 @@ paths:
       summary: Close one or more pill box compartments
       description: >
         Closes compartments, e.g. after refilling. Publishes
-        {"deviceName":"Backend","compartments":[...]} on the MQTT topic pills/close (QoS 1).
+        {"action":"close","compartments":[...],"sentAt":"..."} on the MQTT topic
+        medalert/pillbox1/command/lids (QoS 1). See docs/mqtt-spec.md.
         Compartments 1-6 = A-F. Nothing is published when the request is invalid.
       security:
         - bearerAuth: []
@@ -429,6 +433,33 @@ paths:
             application/json:
               example:
                 error: "Could not send the close command to the pill box."
+  /api/pillbox:
+    get:
+      summary: Get the state of the pill box
+      description: >
+        Whether the pill box is connected, and whether it has an active fault
+        (the problem button was pressed). While fault.active is true the app shows
+        a warning; the lids must be opened by hand. since is only present
+        when the fault is active.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current pill box state
+          content:
+            application/json:
+              example:
+                online: true
+                onlineUpdatedAt: "2026-11-10T07:00:00Z"
+                fault:
+                  active: true
+                  since: "2026-11-10T07:12:00Z"
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              example:
+                error: "Not logged in."
 components:
   securitySchemes:
     bearerAuth:

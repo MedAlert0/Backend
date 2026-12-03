@@ -1,4 +1,4 @@
-// Compartment numbers of the pill box: 1-6 = A-F (same numbering as pills/intake).
+// Compartment numbers of the pill box: 1-6 = A-F (same numbering as command/dose).
 const MIN_COMPARTMENT = 1;
 const MAX_COMPARTMENT = 6;
 

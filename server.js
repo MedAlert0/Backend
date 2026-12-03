@@ -14,6 +14,7 @@ app.use('/api/auth', require('./src/controllers/auth'));
 app.use('/api', requireAuth, require('./src/controllers/medicine'));
 app.use('/api', requireAuth, require('./src/controllers/schedule'));
 app.use('/api', requireAuth, require('./src/controllers/compartment').createCompartmentRouter(mqttService));
+app.use('/api', requireAuth, require('./src/controllers/pillbox'));
 app.use('/api', require('./src/controllers/notifications'));
 
 app.get('/health', async (req, res) => {
@@ -25,15 +26,6 @@ app.get('/health', async (req, res) => {
       mqtt: mqttService.client.connected ? 'connected' : 'disconnected',
       notifications: notificationService.isEnabled() ? 'enabled' : 'disabled'
     });
-  } catch (err) {
-    res.status(500).json({ status: 'error', message: err.message });
-  }
-});
-
-app.get('/test', async (req, res) => {
-  try {
-    await mqttService.sendTestMessage();
-    res.status(200).send();
   } catch (err) {
     res.status(500).json({ status: 'error', message: err.message });
   }
