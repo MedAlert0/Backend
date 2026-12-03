@@ -158,6 +158,10 @@ paths:
   /api/medications:
     get:
       summary: Get all registered medications and compartment assignments
+      description: >
+        current_amount is the number of pills left in the compartment. It starts at
+        inserted_amount and goes down by the dose quantity every time the pill box
+        reports a dose as taken (never below 0). scheduled_amount is not changed.
       responses:
         '200':
           description: List of medications
