@@ -75,9 +75,14 @@ async function handleStatusEvent(data) {
 
   // Unknown events, repeats (QoS 1) and transitions that aren't allowed change nothing.
   // A taken dose also subtracts its pills from the medications' current_amount.
-  const changed = status === 'taken'
-    ? await markTaken(eventId, allowedFrom)
-    : await transition(eventId, allowedFrom, status);
+  let stockAlerts = [];
+  let changed;
+  if (status === 'taken') {
+    stockAlerts = await markTaken(eventId, allowedFrom);
+    changed = stockAlerts !== null;
+  } else {
+    changed = await transition(eventId, allowedFrom, status);
+  }
   if (!changed) {
     console.warn(`event/status '${status}' ignored: intake_event ${eventId} not found or not in ${allowedFrom.join(' / ')}`);
     return;
@@ -88,6 +93,10 @@ async function handleStatusEvent(data) {
   // missed alert is sent by whichever side actually moved the event to missed.
   if (status === 'missed') {
     await notificationService.notifyIntakeStatus(eventId, 'missed');
+  }
+
+  for (const a of stockAlerts) {
+    await notificationService.notifyLowStock(a);
   }
 }
 

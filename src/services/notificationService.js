@@ -184,6 +184,19 @@ async function notifyBoxFault() {
   });
 }
 
+// Sent once when a medication gets low, and once more when it can't cover a dose.
+// alert: { medicationId, name, left, alert: 'low' | 'empty' }
+async function notifyLowStock({ medicationId, name, left, alert }) {
+  const empty = alert === 'empty';
+  await sendToAll({
+    title: empty ? `${name} is empty` : `${name} is running low`,
+    body: empty
+      ? `Not enough ${name} left for the next dose (${left} pill${left === 1 ? '' : 's'}). Refill the compartment.`
+      : `Only ${left} pill${left === 1 ? '' : 's'} of ${name} left. Refill the compartment soon.`,
+    data: { type: `stock_${alert}`, medicationId, left },
+  });
+}
+
 module.exports = {
   ANDROID_CHANNEL_ID,
   isEnabled: () => getMessaging() !== null,
@@ -191,4 +204,5 @@ module.exports = {
   sendToUser,
   notifyIntakeStatus,
   notifyBoxFault,
+  notifyLowStock,
 };
