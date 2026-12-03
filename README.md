@@ -14,6 +14,11 @@ The server sends push notifications through the Firebase Admin SDK
 | --- | --- |
 | Missed dose | The pill box reports `missed` on `event/status`, or the scheduler marks the dose missed 2 minutes after its deadline |
 | Pill box needs attention | The pill box reports a new fault on `state/fault` |
+| *Medication* is running low | A taken dose leaves `LOW_STOCK_DOSES` (default 3) doses' worth of pills or fewer |
+| *Medication* is empty | A taken dose leaves fewer pills than one dose |
+
+Each stock alert is sent once, on the dose that crosses the line. A refill moves
+the count back above it, so the alerts are sent again the next time it runs low.
 
 Medications are not linked to a user (one shared pill box), so every user with
 a registered `fcm_token` receives the alerts. A taken dose sends no

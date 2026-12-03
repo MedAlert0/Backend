@@ -46,21 +46,45 @@ async function transition(eventId, fromNames, toName, conn = db) {
   return result.affectedRows > 0;
 }
 
+// A medication is low when this many doses or fewer are left.
+const LOW_STOCK_DOSES = Number(process.env.LOW_STOCK_DOSES) || 3;
+
+// 'empty' / 'low' when going from `before` to `after` pills crosses that line,
+// otherwise null. Only the crossing counts, so each alert is sent once and a
+// refill (which moves the count back above the line) re-arms it.
+// Empty = not enough pills left for one dose.
+//
+// `firstDoseAfterFill`: the compartment was just filled (current_amount still
+// equals inserted_amount). It then counts as starting above every line, so a
+// compartment filled with only a few doses (e.g. 9 pills of a 3-pill dose) still
+// gets its alert on the first dose instead of never.
+function stockAlert(before, after, dosePerIntake, firstDoseAfterFill = false) {
+  if (firstDoseAfterFill) before = Infinity;
+  const emptyBelow = dosePerIntake;
+  const lowAtOrBelow = dosePerIntake * LOW_STOCK_DOSES;
+  if (before >= emptyBelow && after < emptyBelow) return 'empty';
+  if (before > lowAtOrBelow && after <= lowAtOrBelow) return 'low';
+  return null;
+}
+
 // Moves an event to `taken` and subtracts its pills from each medication's
 // current_amount, in one transaction, so the pills are counted exactly once.
-// current_amount never goes below 0. Returns false (and changes nothing) when the
-// event was not in one of `fromNames`.
+// current_amount never goes below 0.
+// Returns null (and changes nothing) when the event was not in one of `fromNames`,
+// otherwise the stock alerts it caused: [{ medicationId, name, left, alert }].
 async function markTaken(eventId, fromNames) {
   const conn = await db.getConnection();
   try {
     await conn.beginTransaction();
     if (!(await transition(eventId, fromNames, 'taken', conn))) {
       await conn.rollback();
-      return false;
+      return null;
     }
 
     const [pills] = await conn.query(
-      `SELECT m.id, m.name, m.current_amount AS currentAmount, iem.quantity
+      `SELECT m.id, m.name, m.current_amount AS currentAmount,
+              m.inserted_amount AS insertedAmount,
+              m.dosage_per_intake AS dosePerIntake, iem.quantity
        FROM intake_event_medication iem
        JOIN medication m ON m.id = iem.medication_id
        WHERE iem.intake_event_id = ?
@@ -76,6 +100,7 @@ async function markTaken(eventId, fromNames) {
     );
     await conn.commit();
 
+    const alerts = [];
     for (const p of pills) {
       if (p.currentAmount == null) continue;
       const left = Math.max(p.currentAmount - p.quantity, 0);
@@ -83,8 +108,11 @@ async function markTaken(eventId, fromNames) {
       if (p.currentAmount < p.quantity) {
         console.warn(`Medication ${p.id} (${p.name}) had only ${p.currentAmount} pills for a dose of ${p.quantity}: the count is off.`);
       }
+      const alert = stockAlert(p.currentAmount, left, p.dosePerIntake,
+        p.currentAmount === p.insertedAmount);
+      if (alert) alerts.push({ medicationId: p.id, name: p.name, left, alert });
     }
-    return true;
+    return alerts;
   } catch (err) {
     await conn.rollback().catch(() => {});
     throw err;
@@ -93,4 +121,4 @@ async function markTaken(eventId, fromNames) {
   }
 }
 
-module.exports = { BOX_TRANSITIONS, getStatusIds, transition, markTaken };
+module.exports = { BOX_TRANSITIONS, getStatusIds, transition, markTaken, stockAlert };
