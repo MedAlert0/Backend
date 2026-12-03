@@ -1,13 +1,28 @@
+// MQTT link to the pill box. Topics and payloads: docs/mqtt-spec.md.
 const fs = require('fs');
 const path = require('path');
 const mqtt = require('mqtt');
-const db = require('../config/db');
 const notificationService = require('./notificationService');
+const pillboxService = require('./pillboxService');
+const { BOX_TRANSITIONS, transition } = require('./intakeEvents');
+const { toIsoSeconds } = require('../utils/time');
+
 const caPath = path.join(__dirname, '../../emqxsl-ca.crt');
 const ca = fs.existsSync(caPath) ? [fs.readFileSync(caPath)] : undefined;
 
-// Sender name the server puts in its MQTT messages.
-const DEVICE_NAME = 'Backend';
+// There is a single pill box.
+const BOX_ID = 'pillbox1';
+const PREFIX = `medalert/${BOX_ID}`;
+
+const TOPICS = {
+  dose: `${PREFIX}/command/dose`,
+  doseCancel: `${PREFIX}/command/dose/cancel`,
+  lids: `${PREFIX}/command/lids`,
+  schedule: `${PREFIX}/schedule`,
+  status: `${PREFIX}/event/status`,
+  online: `${PREFIX}/state/online`,
+  fault: `${PREFIX}/state/fault`,
+};
 
 const client = mqtt.connect(process.env.MQTT_BROKER_URL, {
   clientId: `medalert_server_${Math.random().toString(16).substring(2, 8)}`,
@@ -18,15 +33,19 @@ const client = mqtt.connect(process.env.MQTT_BROKER_URL, {
   reconnectPeriod: 5000
 });
 
-// 1. Subscribe on initial connect AND every automatic reconnect
+const SUBSCRIPTIONS = {
+  [`${PREFIX}/event/#`]: { qos: 1 },
+  [`${PREFIX}/state/#`]: { qos: 1 },
+};
+
+// Subscribe on the initial connect AND on every automatic reconnect.
 client.on('connect', () => {
   console.log('Connected to EMQX Cloud MQTT broker');
-
-  client.subscribe('pills/status', { qos: 1 }, (err) => {
+  client.subscribe(SUBSCRIPTIONS, (err) => {
     if (err) {
-      console.error('Problem to subscribe to pills/status:', err);
+      console.error('Problem to subscribe to the pill box topics:', err);
     } else {
-      console.log('Subscribed to topic: pills/status');
+      console.log('Subscribed to topics:', Object.keys(SUBSCRIPTIONS).join(', '));
     }
   });
 });
@@ -37,114 +56,135 @@ client.on('error', (err) => {
   console.error('MQTT connection error:', err);
 });
 
-// 2. Handle incoming messages from the ESP32
-client.on('message', async (topic, payload) => {
-  if (topic !== 'pills/status') return;
+// ---------------------------------------------------------------------------
+// Incoming (box -> backend)
+// ---------------------------------------------------------------------------
 
-  try {
-    const data = JSON.parse(payload.toString());
-    // The server is subscribed to the topic it publishes "missed" on: skip its own messages.
-    if (data.deviceName === DEVICE_NAME) return;
-    console.log('Received pills/status:', data);
-
-    await handleStatusUpdate(data);
-  } catch (err) {
-    console.error('Error processing pills/status message:', err.message);
+// event/status: started / taken / missed for a dose.
+async function handleStatusEvent(data) {
+  const { eventId, status, reason } = data;
+  if (!Number.isInteger(eventId)) {
+    console.warn('event/status message without a valid eventId:', data);
+    return;
   }
-});
-
-const STATUS = {
-  upcoming: 1,
-  pending: 2,
-  started: 3,
-  taken: 4,  
-  problem: 5,
-  missed: 6 
-};
-
-// Statuses the phone gets a push notification for when the device reports them.
-// A taken dose needs no alert; missed doses are notified by the scheduler.
-const NOTIFY_ON_STATUS = new Set(['problem']);
-
-async function handleStatusUpdate(data) {
-    const { eventid, status } = data;
-    if (!eventid) {
-        console.warn('pills/status message missing eventid:', data);
-        return;
-    }
-    if (!(status in STATUS)) {
-        console.warn(`pills/status message with unknown status '${status}':`, data);
-        return;
-    }
-
-  // "status_id <> ?" makes a redelivered (QoS 1) message a no-op, so it never
-  // triggers a second notification.
-  const [result] = await db.execute(
-    `UPDATE intake_event
-     SET status_id = ?, status_updated_at = NOW()
-     WHERE id = ? AND status_id <> ?`,
-    [STATUS[status], eventid, STATUS[status]]
-  );
-
-  if (result.affectedRows === 0) {
-    console.warn(`intake_event ${eventid} not found or already '${status}'`);
+  const allowedFrom = BOX_TRANSITIONS[status];
+  if (!allowedFrom) {
+    console.warn(`event/status message with unknown status '${status}':`, data);
     return;
   }
 
-  if (NOTIFY_ON_STATUS.has(status)) {
-    await notificationService.notifyIntakeStatus(eventid, status);
+  // Unknown events, repeats (QoS 1) and transitions that aren't allowed change nothing.
+  if (!(await transition(eventId, allowedFrom, status))) {
+    console.warn(`event/status '${status}' ignored: intake_event ${eventId} not found or not in ${allowedFrom.join(' / ')}`);
+    return;
+  }
+  console.log(`Intake event ${eventId} is now ${status}${reason ? ` (${reason})` : ''}.`);
+
+  // The box usually reports missed before the scheduler's own check runs, so the
+  // missed alert is sent by whichever side actually moved the event to missed.
+  if (status === 'missed') {
+    await notificationService.notifyIntakeStatus(eventId, 'missed');
   }
 }
 
-// Tells the pill box about a status the server decided (e.g. "missed", so it stops alarming).
-function publishStatus(statusPayload) {
-  return publishJson('pills/status', statusPayload);
+// state/online: true on every connect, false as the Last Will.
+async function handleOnline(data) {
+  if (typeof data.online !== 'boolean') {
+    console.warn('state/online message without a boolean online:', data);
+    return;
+  }
+  await pillboxService.setOnline(data.online);
+  console.log(`Pill box is ${data.online ? 'online' : 'offline'}.`);
 }
 
-function publishIntake(intakePayload) {
-  return publishJson('pills/intake', intakePayload);
+// state/fault: the box needs attention (active) or was fixed.
+async function handleFault(data) {
+  if (data.active === false) {
+    await pillboxService.clearFault();
+    console.log('Pill box fault cleared.');
+    return;
+  }
+  const sinceMs = Date.parse(data.since);
+  if (data.active !== true || Number.isNaN(sinceMs)) {
+    console.warn('Invalid state/fault message:', data);
+    return;
+  }
+  // A fault re-published with the same `since` (e.g. after a reconnect) is not new.
+  if (await pillboxService.setFault(sinceMs)) {
+    console.warn(`Pill box fault since ${data.since}.`);
+    await notificationService.notifyBoxFault();
+  }
 }
 
-function publishSchedule(schedulePayload) {
-  return publishJson('pills/schedule', schedulePayload);
+const HANDLERS = {
+  [TOPICS.status]: handleStatusEvent,
+  [TOPICS.online]: handleOnline,
+  [TOPICS.fault]: handleFault,
+};
+
+client.on('message', async (topic, payload) => {
+  const handler = HANDLERS[topic];
+  if (!handler) return;
+  if (payload.length === 0) return; // a retained message being cleared
+
+  let data;
+  try {
+    data = JSON.parse(payload.toString());
+  } catch {
+    console.warn(`Invalid JSON on ${topic}:`, payload.toString());
+    return;
+  }
+  if (data == null || typeof data !== 'object') {
+    console.warn(`Unexpected payload on ${topic}:`, data);
+    return;
+  }
+
+  console.log(`Received ${topic}:`, data);
+  try {
+    await handler(data);
+  } catch (err) {
+    console.error(`Problem processing ${topic} message:`, err.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Outgoing (backend -> box)
+// ---------------------------------------------------------------------------
+
+// { eventId, scheduledAt, deadlineAt, actions }
+function publishDose(dose) {
+  return publishJson(TOPICS.dose, dose);
+}
+
+// The safe window is over: the box stops alarming if this dose is still running.
+function publishDoseCancel(eventId) {
+  return publishJson(TOPICS.doseCancel, { eventId, reason: 'missed' });
+}
+
+// { generatedAt, events }. Retained, so the box gets the latest copy when it subscribes.
+function publishSchedule(schedule) {
+  return publishJson(TOPICS.schedule, schedule, { retain: true });
 }
 
 // Opens or closes compartments on demand (e.g. for refilling): action is 'open' or 'close'.
-function publishCompartments(action, compartments) {
+function publishLids(action, compartments) {
   if (action !== 'open' && action !== 'close') {
-    return Promise.reject(new Error(`Unknown compartment action '${action}'.`));
+    return Promise.reject(new Error(`Unknown lid action '${action}'.`));
   }
-  return publishJson(`pills/${action}`, { compartments });
+  return publishJson(TOPICS.lids, { action, compartments });
 }
 
 const isConnected = () => client.connected;
 
-let testEventId = 1000;
-
-function sendTestMessage() {
-  const sample = {
-    eventid: testEventId++,
-    timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    safeTimeframeMinutes: 30,
-    actions: [
-    { compartment: 1, quantity: 1 },
-      { compartment: 2, quantity: 2 },
-      { compartment: 3, quantity: 1 },
-      { compartment: 4, quantity: 2 }
-    ]
-  };
-  return publishIntake(sample);
-}
-
-function publishJson(topic, payloadObject) {
+// Every message gets `sentAt`.
+function publishJson(topic, payloadObject, { retain = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!client.connected) {
       return reject(new Error('MQTT client is not connected'));
     }
 
-    // Every message the server publishes carries its sender name.
-    const message = JSON.stringify({ deviceName: DEVICE_NAME, ...payloadObject });
-    client.publish(topic, message, { qos: 1 }, (err) => {
+    const message = JSON.stringify({ ...payloadObject, sentAt: toIsoSeconds() });
+    client.publish(topic, message, { qos: 1, retain }, (err) => {
       if (err) return reject(err);
       console.log(`Published to ${topic}:`, message);
       resolve();
@@ -154,10 +194,9 @@ function publishJson(topic, payloadObject) {
 
 module.exports = {
   client,
-  publishIntake,
-  publishStatus,
+  publishDose,
+  publishDoseCancel,
   publishSchedule,
-  publishCompartments,
+  publishLids,
   isConnected,
-  sendTestMessage
 };

@@ -1,10 +1,10 @@
 // Manual open / close of pill box compartments (e.g. for refilling).
-// The request is validated and forwarded to the box on pills/open or pills/close.
-// Scheduled doses keep going through the scheduler (pills/intake).
+// The request is validated and forwarded to the box on command/lids.
+// Scheduled doses keep going through the scheduler (command/dose).
 const express = require('express');
 const { validateCompartments } = require('../utils/compartments');
 
-// `mqtt` must provide isConnected() and publishCompartments(action, compartments).
+// `mqtt` must provide isConnected() and publishLids(action, compartments).
 // It is passed in so the routes can be tested without a real broker.
 function createCompartmentRouter(mqtt) {
   const router = express.Router();
@@ -20,9 +20,9 @@ function createCompartmentRouter(mqtt) {
     }
 
     try {
-      await mqtt.publishCompartments(action, result.compartments);
+      await mqtt.publishLids(action, result.compartments);
     } catch (err) {
-      console.error(`Failed to publish pills/${action}:`, err.message);
+      console.error(`Problem to publish command/lids (${action}):`, err.message);
       return res.status(503).json({ error: `Could not send the ${action} command to the pill box.` });
     }
 

@@ -35,6 +35,9 @@ function localToUtcMs(dateStr, timeStr, timeZone) {
 // UTC epoch ms -> 'YYYY-MM-DD HH:MM:SS' for a DATETIME column.
 const toSqlDateTime = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 
+// UTC epoch ms -> '2026-11-10T08:00:00Z' (ISO 8601 without milliseconds, as in the MQTT spec).
+const toIsoSeconds = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
 function todayInTimezone(timeZone) {
   const p = zonedParts(Date.now(), timeZone);
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
@@ -67,6 +70,7 @@ module.exports = {
   zonedParts,
   localToUtcMs,
   toSqlDateTime,
+  toIsoSeconds,
   todayInTimezone,
   addDays,
   daysBetween,

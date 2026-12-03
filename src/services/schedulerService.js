@@ -1,20 +1,21 @@
-// Scheduler: drives intake events through their lifecycle.
+// Scheduler: drives intake events through their lifecycle (docs/mqtt-spec.md).
 //
-//   upcoming --(scheduled time reached)--> pending   + dispense command to the ESP32
-//   pending / started --(safe window expires)--> missed  + missed notification
+//   upcoming --(scheduled time reached)--> pending   + command/dose to the pill box
+//   pending / started --(deadline + grace)--> missed  + command/dose/cancel + notification
 //
-// pending -> started -> taken / problem is reported by the ESP32 over pills/status
-// and handled in mqttService.
+// pending -> started -> taken / missed reported by the pill box on event/status
+// is handled in mqttService.
 //
 // Jobs:
 //   - every minute: dispatch due events, expire overdue ones
-//   - once a day:   extend the event horizon and push the upcoming schedule to the device
-//   - on every MQTT (re)connect: push the upcoming schedule to the device
+//   - once a day:   extend the event horizon and push the upcoming schedule to the box
+//   - on every MQTT (re)connect and schedule change: push the upcoming schedule to the box
 const cron = require('node-cron');
 const db = require('../config/db');
 const mqttService = require('./mqttService');
 const notificationService = require('./notificationService');
-const { PATIENT_TIMEZONE, toSqlDateTime } = require('../utils/time');
+const { getStatusIds, transition } = require('./intakeEvents');
+const { PATIENT_TIMEZONE, toSqlDateTime, toIsoSeconds } = require('../utils/time');
 
 // Used when an event's medications have no (or a zero) safe_timeframe.
 const DEFAULT_SAFE_TIMEFRAME_MINUTES = Number(process.env.DEFAULT_SAFE_TIMEFRAME_MINUTES) || 60;
@@ -24,22 +25,9 @@ const SCHEDULE_PUSH_HOURS = Number(process.env.SCHEDULE_PUSH_HOURS) || 24;
 const DAILY_JOB_CRON = process.env.DAILY_JOB_CRON || '5 0 * * *';
 
 const MINUTE_MS = 60 * 1000;
-
-// ---------------------------------------------------------------------------
-// Status ids (looked up by name once, like the medication controller does)
-// ---------------------------------------------------------------------------
-
-let statusIds = null;
-async function getStatusIds() {
-  if (statusIds) return statusIds;
-  const [rows] = await db.query('SELECT id, LOWER(name) AS name FROM intake_status');
-  const ids = Object.fromEntries(rows.map((r) => [r.name, r.id]));
-  for (const name of ['upcoming', 'pending', 'started', 'missed']) {
-    if (ids[name] == null) throw new Error(`intake_status '${name}' is missing.`);
-  }
-  statusIds = ids;
-  return statusIds;
-}
+// The backend marks a dose missed this long after its deadline, so the box
+// normally reports its own final status first.
+const MISSED_GRACE_MS = 2 * MINUTE_MS;
 
 // ---------------------------------------------------------------------------
 // Event queries
@@ -102,23 +90,11 @@ async function findActions(eventIds) {
   return actionsByEvent;
 }
 
-// Moves an event to a new status only if it is still in one of the expected ones,
-// so a status reported by the device in the meantime is never overwritten.
-async function transition(eventId, fromStatusIds, toStatusId) {
-  const [result] = await db.query(
-    `UPDATE intake_event
-     SET status_id = ?, status_updated_at = ?
-     WHERE id = ? AND status_id IN (?)`,
-    [toStatusId, toSqlDateTime(Date.now()), eventId, fromStatusIds]
-  );
-  return result.affectedRows > 0;
-}
-
-// Same shape as the pills/intake payload the ESP32 already understands.
-const toDevicePayload = (event, actions) => ({
-  eventid: event.id,
-  timestamp: event.scheduledIso,
-  safeTimeframeMinutes: event.windowMinutes,
+// command/dose payload (without sentAt); also one entry of the schedule.
+const toDosePayload = (event, actions) => ({
+  eventId: event.id,
+  scheduledAt: event.scheduledIso,
+  deadlineAt: toIsoSeconds(event.expiresMs),
   actions,
 });
 
@@ -126,68 +102,75 @@ const toDevicePayload = (event, actions) => ({
 // Jobs
 // ---------------------------------------------------------------------------
 
-// upcoming -> pending for every event whose time has come, and send the dispense
-// command. Events whose whole window passed while the server was down go straight
-// to missed.
+// upcoming -> pending for every event whose time has come, and send command/dose.
+// Events whose whole window passed while the server was down go straight to missed.
+// Returns true when any event left `upcoming` (the schedule changed).
 async function dispatchDueEvents() {
   const status = await getStatusIds();
   const nowMs = Date.now();
   const due = await findEvents([status.upcoming], { to: toSqlDateTime(nowMs) });
-  if (due.length === 0) return;
+  if (due.length === 0) return false;
 
   const actionsByEvent = await findActions(due.map((e) => e.id));
+  let changed = false;
 
   for (const event of due) {
     if (event.expiresMs <= nowMs) {
-      if (await transition(event.id, [status.upcoming], status.missed)) {
-        await onMissed(event);
+      if (await transition(event.id, ['upcoming'], 'missed')) {
+        changed = true;
+        // The box never received this dose, so there is nothing to cancel.
+        await onMissed(event, { cancel: false });
       }
       continue;
     }
 
-    if (!(await transition(event.id, [status.upcoming], status.pending))) continue;
+    if (!(await transition(event.id, ['upcoming'], 'pending'))) continue;
 
     try {
-      await mqttService.publishIntake(toDevicePayload(event, actionsByEvent.get(event.id)));
-      console.log(`Intake event ${event.id} is now pending (dispense command sent).`);
+      await mqttService.publishDose(toDosePayload(event, actionsByEvent.get(event.id)));
+      changed = true;
+      console.log(`Intake event ${event.id} is now pending (command/dose sent).`);
     } catch (err) {
-      // The device never got the command: put the event back so the next tick retries.
-      console.error(`Problem to send dispense command for event ${event.id}:`, err.message);
-      await transition(event.id, [status.pending], status.upcoming);
+      // The box never got the command: put the event back so the next tick retries.
+      console.error(`Problem to send command/dose for event ${event.id}:`, err.message);
+      await transition(event.id, ['pending'], 'upcoming');
     }
   }
+  return changed;
 }
 
-// pending / started -> missed once the safe window has passed without the
-// device reporting taken or problem.
+// pending / started -> missed once the deadline plus the grace period has passed
+// without the box reporting a final status.
 async function expireOverdueEvents() {
   const status = await getStatusIds();
   const nowMs = Date.now();
   const open = await findEvents([status.pending, status.started], { to: toSqlDateTime(nowMs) });
 
   for (const event of open) {
-    if (event.expiresMs > nowMs) continue;
-    if (await transition(event.id, [status.pending, status.started], status.missed)) {
-      await onMissed(event);
+    if (event.expiresMs + MISSED_GRACE_MS > nowMs) continue;
+    if (await transition(event.id, ['pending', 'started'], 'missed')) {
+      await onMissed(event, { cancel: true });
     }
   }
 }
 
-// Called once per event that becomes missed: tell the pill box (so it stops
+// Called once per event the backend marks missed: tell the pill box (so it stops
 // alarming) and push a "missed dose" alert to the phones.
-async function onMissed(event) {
+async function onMissed(event, { cancel }) {
   console.warn(`Intake event ${event.id} scheduled at ${event.scheduledIso} was missed.`);
-  try {
-    await mqttService.publishStatus({ eventid: event.id, status: 'missed' });
-  } catch (err) {
-    // The phones must still be alerted even if the broker is unreachable.
-    console.error(`Problem to send missed status for event ${event.id}:`, err.message);
+  if (cancel) {
+    try {
+      await mqttService.publishDoseCancel(event.id);
+    } catch (err) {
+      // The phones must still be alerted even if the broker is unreachable.
+      console.error(`Problem to send command/dose/cancel for event ${event.id}:`, err.message);
+    }
   }
   await notificationService.notifyIntakeStatus(event.id, 'missed');
 }
 
-// Sends the upcoming events of the next SCHEDULE_PUSH_HOURS to the device, so it
-// can show / prepare the next doses even while offline.
+// Sends the upcoming events of the next SCHEDULE_PUSH_HOURS to the box (retained),
+// so it can show / prepare the next doses even while offline.
 async function pushScheduleToDevice() {
   const status = await getStatusIds();
   const nowMs = Date.now();
@@ -198,9 +181,17 @@ async function pushScheduleToDevice() {
   const actionsByEvent = await findActions(events.map((e) => e.id));
 
   await mqttService.publishSchedule({
-    generatedAt: new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    events: events.map((e) => toDevicePayload(e, actionsByEvent.get(e.id))),
+    generatedAt: toIsoSeconds(nowMs),
+    events: events.map((e) => toDosePayload(e, actionsByEvent.get(e.id))),
   });
+}
+
+const logError = (label) => (err) => console.error(`${label} problem:`, err.message);
+
+// Call after anything that changes the upcoming events (e.g. a medication edit).
+// Never throws; if the broker is down, the schedule is pushed again on reconnect.
+function scheduleChanged() {
+  pushScheduleToDevice().catch(logError('Schedule push'));
 }
 
 async function runDailyMaintenance() {
@@ -220,7 +211,7 @@ async function tick() {
   if (tickRunning) return; // a slow DB must not cause overlapping runs
   tickRunning = true;
   try {
-    await dispatchDueEvents();
+    if (await dispatchDueEvents()) scheduleChanged();
     await expireOverdueEvents();
   } catch (err) {
     console.error('Scheduler tick problem:', err);
@@ -228,8 +219,6 @@ async function tick() {
     tickRunning = false;
   }
 }
-
-const logError = (label) => (err) => console.error(`${label} problem:`, err.message);
 
 let tasks = [];
 function start() {
@@ -243,7 +232,7 @@ function start() {
   ];
 
   // Re-send the schedule whenever the broker connection comes (back) up.
-  mqttService.client.on('connect', () => pushScheduleToDevice().catch(logError('Schedule push')));
+  mqttService.client.on('connect', scheduleChanged);
 
   // Catch up right away instead of waiting for the first cron firing.
   runDailyMaintenance().catch(logError('Initial maintenance'));
@@ -262,5 +251,6 @@ module.exports = {
   stop,
   tick,
   pushScheduleToDevice,
+  scheduleChanged,
   runDailyMaintenance,
 };
