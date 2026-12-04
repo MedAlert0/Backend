@@ -180,24 +180,25 @@ function publishSchedule(schedule) {
 }
 
 // Opens or closes compartments on demand (e.g. for refilling): action is 'open' or 'close'.
+// QoS 0: a lid command is only useful right now, so it is never queued or resent.
 function publishLids(action, compartments) {
   if (action !== 'open' && action !== 'close') {
     return Promise.reject(new Error(`Unknown lid action '${action}'.`));
   }
-  return publishJson(TOPICS.lids, { action, compartments });
+  return publishJson(TOPICS.lids, { action, compartments }, { qos: 0 });
 }
 
 const isConnected = () => client.connected;
 
 // Every message gets `sentAt`.
-function publishJson(topic, payloadObject, { retain = false } = {}) {
+function publishJson(topic, payloadObject, { qos = 1, retain = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!client.connected) {
       return reject(new Error('MQTT client is not connected'));
     }
 
     const message = JSON.stringify({ ...payloadObject, sentAt: toIsoSeconds() });
-    client.publish(topic, message, { qos: 1, retain }, (err) => {
+    client.publish(topic, message, { qos, retain }, (err) => {
       if (err) return reject(err);
       console.log(`Published to ${topic}:`, message);
       resolve();

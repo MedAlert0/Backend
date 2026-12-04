@@ -403,7 +403,7 @@ paths:
       description: >
         Opens compartments on demand, e.g. for refilling. Publishes
         {"action":"open","compartments":[...],"sentAt":"..."} on the MQTT topic
-        medalert/pillbox1/command/lids (QoS 1). See docs/mqtt-spec.md.
+        medalert/pillbox1/command/lids (QoS 0). See docs/mqtt-spec.md.
         Compartments 1-6 = A-F. Nothing is published when the request is invalid.
       security:
         - bearerAuth: []
@@ -446,7 +446,7 @@ paths:
       description: >
         Closes compartments, e.g. after refilling. Publishes
         {"action":"close","compartments":[...],"sentAt":"..."} on the MQTT topic
-        medalert/pillbox1/command/lids (QoS 1). See docs/mqtt-spec.md.
+        medalert/pillbox1/command/lids (QoS 0). See docs/mqtt-spec.md.
         Compartments 1-6 = A-F. Nothing is published when the request is invalid.
       security:
         - bearerAuth: []

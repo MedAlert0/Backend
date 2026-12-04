@@ -14,7 +14,7 @@ medalert/pillbox1/
 ├── command/
 │   ├── dose            backend → box   QoS 1   start a scheduled dose
 │   ├── dose/cancel     backend → box   QoS 1   window is over, stop alarming
-│   └── lids            backend → box   QoS 1   open / close compartments
+│   └── lids            backend → box   QoS 0   open / close compartments
 ├── event/
 │   └── status          box → backend   QoS 1   started / taken / missed
 ├── state/
@@ -196,7 +196,7 @@ scheduled doses.
 | | |
 | --- | --- |
 | Direction | backend → box |
-| QoS | 1 (the box subscribes with QoS 0) |
+| QoS | 0 (a lid command is only useful right away, so it is never queued or resent) |
 | Retained | no |
 | Sent when | The app calls `POST /api/compartments/open` or `POST /api/compartments/close` |
 
