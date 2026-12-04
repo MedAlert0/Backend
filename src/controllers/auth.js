@@ -2,6 +2,8 @@ const express = require('express');
 const db = require('../config/db');
 
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcrypt');
+const SALT_ROUNDS = 10;
 
 function createToken(userId) {
   return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
@@ -30,13 +32,21 @@ router.post('/register', async (req, res) => {
     return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
   }
 
+    if (!username || !email || !password) {
+    return res.status(400).json({ error: 'Username, email and password are required.' });
+  }
+  if (password.length < 8 || Buffer.byteLength(password) > 72) {
+    return res.status(400).json({ error: 'Password must be 8 to 72 characters.' });
+  }
+
   try {
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
     if (fcm_token) {
       await db.execute('UPDATE user SET fcm_token = NULL WHERE fcm_token = ?', [fcm_token]);
     }
     const [result] = await db.execute(
       'INSERT INTO user (username, email, password_hash, fcm_token) VALUES (?, ?, ?, ?)',
-      [username, email, password, fcm_token || null]
+      [username, email, passwordHash, fcm_token || null]
     );
 
     res.status(201).json({
