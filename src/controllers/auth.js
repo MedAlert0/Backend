@@ -74,11 +74,11 @@ router.post('/login/username', async (req, res) => {
 
   try {
     const [rows] = await db.execute(
-      'SELECT id FROM user WHERE username = ? AND password_hash = ?',
-      [username, password]
+      'SELECT id, password_hash FROM user WHERE username = ?',
+      [username]
     );
 
-    if (rows.length === 0) {
+    if (rows.length === 0 || !(await bcrypt.compare(password, rows[0].password_hash))) {
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
     const userId = rows[0].id;
@@ -99,11 +99,11 @@ router.post('/login/email', async (req, res) => {
 
   try {
     const [rows] = await db.execute(
-      'SELECT id FROM user WHERE email = ? AND password_hash = ?',
-      [email, password]
+      'SELECT id, password_hash FROM user WHERE email = ?',
+      [email]
     );
 
-    if (rows.length === 0) {
+    if (rows.length === 0 || !(await bcrypt.compare(password, rows[0].password_hash))) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     const userId = rows[0].id;
