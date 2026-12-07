@@ -3,6 +3,7 @@ const db = require('../config/db');
 
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
+const requireAuth = require('../middleware/auth');
 const SALT_ROUNDS = 10;
 
 function createToken(userId) {
@@ -12,6 +13,26 @@ function createToken(userId) {
 const router = express.Router();
 
 const isValidToken = (t) => typeof t === 'string' && t.length > 0 && t.length <= 4096;
+const isNonEmptyString = (v) => typeof v === 'string' && v.length > 0;
+
+// When the user does not exist we still run bcrypt against this throwaway hash,
+// so a wrong username takes as long as a wrong password. Otherwise an attacker
+// could time the answers to find out which usernames / emails are registered.
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', SALT_ROUNDS);
+
+// True only when the user exists and the password matches. Always runs bcrypt once.
+async function checkPassword(rows, password) {
+  const hash = rows.length > 0 ? rows[0].password_hash : DUMMY_HASH;
+  const matches = await bcrypt.compare(password, hash);
+  return rows.length > 0 && matches;
+}
+
+// Logs the real error on the server but only tells the caller something went wrong:
+// database messages can reveal table and column names to an attacker.
+function serverError(res, route, err) {
+  console.error(`${route} problem:`, err);
+  res.status(500).json({ error: 'Something went wrong on the server. Please try again.' });
+}
 
 // Stores the phone's FCM token for a user (null clears it, e.g. on logout).
 // A token belongs to one phone, so it is removed from any other account first:
@@ -32,7 +53,7 @@ router.post('/register', async (req, res) => {
     return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
   }
 
-    if (!username || !email || !password) {
+  if (!isNonEmptyString(username) || !isNonEmptyString(email) || !isNonEmptyString(password)) {
     return res.status(400).json({ error: 'Username, email and password are required.' });
   }
   if (password.length < 8 || Buffer.byteLength(password) > 72) {
@@ -60,7 +81,7 @@ router.post('/register', async (req, res) => {
       const field = err.message.includes('username') ? 'Username' : 'Email';
       return res.status(409).json({ error: `${field} is already taken.` });
     }
-    res.status(500).json({ error: err.message });
+    serverError(res, 'POST /auth/register', err);
   }
 });
 
@@ -71,6 +92,9 @@ router.post('/login/username', async (req, res) => {
   if (fcm_token != null && !isValidToken(fcm_token)) {
     return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
   }
+  if (!isNonEmptyString(username) || !isNonEmptyString(password)) {
+    return res.status(400).json({ error: 'Username and password are required.' });
+  }
 
   try {
     const [rows] = await db.execute(
@@ -78,14 +102,14 @@ router.post('/login/username', async (req, res) => {
       [username]
     );
 
-    if (rows.length === 0 || !(await bcrypt.compare(password, rows[0].password_hash))) {
+    if (!(await checkPassword(rows, password))) {
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
     const userId = rows[0].id;
     if (fcm_token) await saveFcmToken(userId, fcm_token);
     res.json({ message: 'Login successful', token: createToken(userId), userId });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, 'POST /auth/login/username', err);
   }
 });
 
@@ -96,6 +120,9 @@ router.post('/login/email', async (req, res) => {
   if (fcm_token != null && !isValidToken(fcm_token)) {
     return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
   }
+  if (!isNonEmptyString(email) || !isNonEmptyString(password)) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
 
   try {
     const [rows] = await db.execute(
@@ -103,37 +130,36 @@ router.post('/login/email', async (req, res) => {
       [email]
     );
 
-    if (rows.length === 0 || !(await bcrypt.compare(password, rows[0].password_hash))) {
+    if (!(await checkPassword(rows, password))) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     const userId = rows[0].id;
     if (fcm_token) await saveFcmToken(userId, fcm_token);
     res.json({ message: 'Login successful', token: createToken(rows[0].id), userId });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, 'POST /auth/login/email', err);
   }
 });
 
-// PUT /api/auth/fcm-token
-// Registers (or with fcm_token: null, removes) the phone's push notification token.
-// TODO(security): take the user id from the auth token instead of the body.
-router.put('/fcm-token', async (req, res) => {
-  const { userId, fcm_token } = req.body;
+// PUT /api/auth/fcm-token   (needs the login token)
+// Registers (or with fcm_token: null, removes) the phone's push notification token
+// for the logged-in user. Any userId in the body is ignored: the user comes from
+// the token, so nobody can attach their phone to someone else's account.
+router.put('/fcm-token', requireAuth, async (req, res) => {
+  const { fcm_token } = req.body || {};
+  const userId = req.userId;
 
-  if (!Number.isInteger(userId) || userId <= 0) {
-    return res.status(400).json({ error: 'userId must be a positive integer.' });
-  }
   if (fcm_token !== null && !isValidToken(fcm_token)) {
     return res.status(400).json({ error: 'fcm_token must be a non-empty string or null.' });
   }
 
   try {
     if (!(await saveFcmToken(userId, fcm_token))) {
-      return res.status(404).json({ error: `User with ID ${userId} does not exist.` });
+      return res.status(404).json({ error: 'User does not exist.' });
     }
     res.json({ message: fcm_token ? 'FCM token saved' : 'FCM token removed' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    serverError(res, 'PUT /auth/fcm-token', err);
   }
 });
 

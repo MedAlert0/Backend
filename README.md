@@ -37,4 +37,11 @@ removed automatically.
 Without credentials the server still runs; notifications are only logged and
 `/health` reports `"notifications": "disabled"`.
 
-Test it with `POST /api/notifications/test` (optional body `{ "userId": 1 }`).
+Test it with `POST /api/notifications/test` (with the `Authorization: Bearer <token>` header from login;
+it sends to your own phone).
+
+## Auth
+
+Every `/api` route except register and login needs `Authorization: Bearer <token>`
+(the token from `/api/auth/login/...`). The server will not start without `JWT_SECRET`
+in `.env`; use a long random value, e.g. `openssl rand -hex 32`.
