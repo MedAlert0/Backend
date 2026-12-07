@@ -61,6 +61,12 @@ paths:
             application/json:
               example:
                 error: "Invalid credentials."
+        '429':
+          description: Too many attempts, try again later
+          content:
+            application/json:
+              example:
+                error: "Too many login attempts. Please try again in 15 minutes."
   /api/auth/login/email:
     post:
       summary: Log in an existing user with their email
@@ -90,6 +96,12 @@ paths:
             application/json:
               example:
                 error: "Invalid credentials"
+        '429':
+          description: Too many attempts, try again later
+          content:
+            application/json:
+              example:
+                error: "Too many login attempts. Please try again in 15 minutes."
   /api/auth/fcm-token:
     put:
       summary: Register or remove the phone's push notification (FCM) token

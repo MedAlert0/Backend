@@ -4,6 +4,7 @@ const db = require('../config/db');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const requireAuth = require('../middleware/auth');
+const { minutesLocked, countAttempt, clearAttempts } = require('../utils/loginAttempts');
 const SALT_ROUNDS = 10;
 
 function createToken(userId) {
@@ -85,61 +86,63 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// POST /api/auth/login/username
-router.post('/login/username', async (req, res) => {
-  const { username, password, fcm_token } = req.body;
+// The two ways to find a user when logging in. Fixed SQL text: the typed value
+// is only ever passed through the "?", never pasted into the query.
+const FIND_USER = {
+  username: 'SELECT id, password_hash FROM user WHERE username = ?',
+  email: 'SELECT id, password_hash FROM user WHERE email = ?',
+};
 
-  if (fcm_token != null && !isValidToken(fcm_token)) {
-    return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
-  }
-  if (!isNonEmptyString(username) || !isNonEmptyString(password)) {
-    return res.status(400).json({ error: 'Username and password are required.' });
-  }
+// Shared by both login routes. `field` is 'username' or 'email'.
+function loginRoute(field) {
+  return async (req, res) => {
+    const { password, fcm_token } = req.body || {};
+    const value = (req.body || {})[field];
 
-  try {
-    const [rows] = await db.execute(
-      'SELECT id, password_hash FROM user WHERE username = ?',
-      [username]
-    );
-
-    if (!(await checkPassword(rows, password))) {
-      return res.status(401).json({ error: 'Invalid credentials.' });
+    if (fcm_token != null && !isValidToken(fcm_token)) {
+      return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
     }
-    const userId = rows[0].id;
-    if (fcm_token) await saveFcmToken(userId, fcm_token);
-    res.json({ message: 'Login successful', token: createToken(userId), userId });
-  } catch (err) {
-    serverError(res, 'POST /auth/login/username', err);
-  }
-});
+    if (!isNonEmptyString(value) || !isNonEmptyString(password)) {
+      return res.status(400).json({ error: `${field === 'email' ? 'Email' : 'Username'} and password are required.` });
+    }
+
+    try {
+      const [rows] = await db.execute(FIND_USER[field], [value]);
+
+      // Count per real account, so logging in by username and by email share one
+      // count. Names that match no account are counted by the typed name, and get
+      // locked the same way, so the lock does not reveal which accounts exist.
+      const key = rows.length > 0 ? `user:${rows[0].id}` : `name:${value.trim().toLowerCase()}`;
+
+      const minutes = minutesLocked(key);
+      if (minutes > 0) {
+        return res.status(429).json({
+          error: `Too many login attempts. Please try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+        });
+      }
+
+      // Count the attempt before checking the password: requests sent at the same
+      // moment then cannot all slip past the lock. A correct password clears it.
+      countAttempt(key);
+      if (!(await checkPassword(rows, password))) {
+        return res.status(401).json({ error: 'Invalid credentials.' });
+      }
+      clearAttempts(key);
+
+      const userId = rows[0].id;
+      if (fcm_token) await saveFcmToken(userId, fcm_token);
+      res.json({ message: 'Login successful', token: createToken(userId), userId });
+    } catch (err) {
+      serverError(res, `POST /auth/login/${field}`, err);
+    }
+  };
+}
+
+// POST /api/auth/login/username
+router.post('/login/username', loginRoute('username'));
 
 // POST /api/auth/login/email
-router.post('/login/email', async (req, res) => {
-  const { email, password, fcm_token } = req.body;
-
-  if (fcm_token != null && !isValidToken(fcm_token)) {
-    return res.status(400).json({ error: 'fcm_token must be a non-empty string.' });
-  }
-  if (!isNonEmptyString(email) || !isNonEmptyString(password)) {
-    return res.status(400).json({ error: 'Email and password are required.' });
-  }
-
-  try {
-    const [rows] = await db.execute(
-      'SELECT id, password_hash FROM user WHERE email = ?',
-      [email]
-    );
-
-    if (!(await checkPassword(rows, password))) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-    const userId = rows[0].id;
-    if (fcm_token) await saveFcmToken(userId, fcm_token);
-    res.json({ message: 'Login successful', token: createToken(rows[0].id), userId });
-  } catch (err) {
-    serverError(res, 'POST /auth/login/email', err);
-  }
-});
+router.post('/login/email', loginRoute('email'));
 
 // PUT /api/auth/fcm-token   (needs the login token)
 // Registers (or with fcm_token: null, removes) the phone's push notification token

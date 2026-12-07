@@ -45,3 +45,7 @@ it sends to your own phone).
 Every `/api` route except register and login needs `Authorization: Bearer <token>`
 (the token from `/api/auth/login/...`). The server will not start without `JWT_SECRET`
 in `.env`; use a long random value, e.g. `openssl rand -hex 32`.
+
+Login is limited per account (`src/utils/loginAttempts.js`): after 5 wrong passwords the
+account is locked for 15 minutes and login answers `429` with an `error` message.
+A correct password clears the count. The counts reset when the server restarts.
