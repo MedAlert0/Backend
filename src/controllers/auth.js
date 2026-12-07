@@ -8,7 +8,7 @@ const { minutesLocked, countAttempt, clearAttempts } = require('../utils/loginAt
 const SALT_ROUNDS = 10;
 
 function createToken(userId) {
-  return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign({ userId }, process.env.JWT_SECRET);
 }
 
 const router = express.Router();
