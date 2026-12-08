@@ -61,6 +61,12 @@ paths:
             application/json:
               example:
                 error: "Invalid credentials."
+        '429':
+          description: Too many attempts, try again later
+          content:
+            application/json:
+              example:
+                error: "Too many login attempts. Please try again in 15 minutes."
   /api/auth/login/email:
     post:
       summary: Log in an existing user with their email
@@ -90,18 +96,26 @@ paths:
             application/json:
               example:
                 error: "Invalid credentials"
+        '429':
+          description: Too many attempts, try again later
+          content:
+            application/json:
+              example:
+                error: "Too many login attempts. Please try again in 15 minutes."
   /api/auth/fcm-token:
     put:
       summary: Register or remove the phone's push notification (FCM) token
       description: >
         Called by the app on login, whenever Firebase rotates the token, and on
         logout (with fcm_token null). A token is only kept on one account.
+        The user is taken from the login token; a userId in the body is ignored.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             example:
-              userId: 1
               fcm_token: "doijawdoiwndoahdawod"
       responses:
         '200':
@@ -111,27 +125,29 @@ paths:
               example:
                 message: "FCM token saved"
         '400':
-          description: Invalid userId or fcm_token
+          description: Invalid fcm_token
           content:
             application/json:
               example:
-                error: "userId must be a positive integer."
+                error: "fcm_token must be a non-empty string or null."
         '404':
           description: User not found
           content:
             application/json:
               example:
-                error: "User with ID 1 does not exist."
+                error: "User does not exist."
+        '401':
+          description: Missing, invalid or expired token
+          content:
+            application/json:
+              example:
+                error: "Not logged in."
   /api/notifications/test:
     post:
       summary: Send a test push notification
-      description: Without userId the notification goes to every registered phone.
-      requestBody:
-        required: false
-        content:
-          application/json:
-            example:
-              userId: 1
+      description: Sends a test notification to the logged-in user's phone.
+      security:
+        - bearerAuth: []
       responses:
         '200':
           description: Notification sent
@@ -157,6 +173,8 @@ paths:
                 error: "Push notifications are not configured on the server."
   /api/medications:
     get:
+      security:
+        - bearerAuth: []
       summary: Get all registered medications and compartment assignments
       description: >
         current_amount is the number of pills left in the compartment. It starts at
@@ -184,6 +202,8 @@ paths:
                         frequencyType: "daily"
                         intervalDays: 0
     post:
+      security:
+        - bearerAuth: []
       summary: Add a new medication and set its schedule
       requestBody:
         required: true
@@ -216,6 +236,8 @@ paths:
               example:
                 error: "Compartment 2 is already assigned to an active medication."
     put:
+      security:
+        - bearerAuth: []
       summary: Edit an existing medication
       parameters:
         - name: id
@@ -263,6 +285,8 @@ paths:
               example:
                 error: "Compartment 2 is already assigned to another active medication."
     delete:
+      security:
+        - bearerAuth: []
       summary: Delete or deactivate an existing medication
       parameters:
         - name: id
@@ -335,6 +359,8 @@ paths:
 
   /api/schedule:
     get:
+      security:
+        - bearerAuth: []
       summary: Get scheduled doses and adherence status within a date range
       description: >
         status is one of upcoming, pending, started, taken, missed.

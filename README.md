@@ -37,4 +37,26 @@ removed automatically.
 Without credentials the server still runs; notifications are only logged and
 `/health` reports `"notifications": "disabled"`.
 
-Test it with `POST /api/notifications/test` (optional body `{ "userId": 1 }`).
+Test it with `POST /api/notifications/test` (with the `Authorization: Bearer <token>` header from login;
+it sends to your own phone).
+
+## Auth
+
+Every `/api` route except register and login needs `Authorization: Bearer <token>`
+(the token from `/api/auth/login/...`). The server will not start without `JWT_SECRET`
+in `.env`; use a long random value, e.g. `openssl rand -hex 32`.
+
+Login is limited per account (`src/utils/loginAttempts.js`): after 5 wrong passwords the
+account is locked for 15 minutes and login answers `429` with an `error` message.
+A correct password clears the count. The counts reset when the server restarts.
+
+### Existing plain-text passwords (one-time)
+
+Passwords used to be stored as typed. Login now uses bcrypt, so existing users cannot
+log in until their passwords are hashed. Right when this code goes live, run once with the
+production `DB_*` settings:
+
+```bash
+node scripts/hash-existing-passwords.js           # dry run: only counts
+node scripts/hash-existing-passwords.js --apply   # hashes them (skips ones already hashed)
+```
