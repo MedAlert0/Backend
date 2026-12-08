@@ -33,7 +33,9 @@ function validateMedication(body) {
   if (typeof name !== 'string' || !name.trim()) return 'name is required.';
   if (!isPositiveInt(compartment)) return 'compartment must be a positive integer.';
   if (!isPositiveInt(dosagePerIntake)) return 'dosagePerIntake must be a positive integer.';
-  if (!isNonNegativeInt(safe_timeframeHours)) return 'safe_timeframeHours must be a non-negative integer.';
+  if (!(Number.isFinite(safe_timeframeHours) && safe_timeframeHours >= 0)) {
+    return 'safe_timeframeHours must be a non-negative number.';
+  }
   if (!isValidDate(startDate)) return 'startDate must be a valid date in YYYY-MM-DD format.';
   if (endDate != null && !isValidDate(endDate)) return 'endDate must be a valid date in YYYY-MM-DD format.';
   if (endDate != null && endDate < startDate) return 'endDate cannot be before startDate.';
@@ -67,8 +69,13 @@ function parseId(value) {
   return isPositiveInt(id) ? id : null;
 }
 
-// safe_timeframe is a TIME column, so convert hours to HH:MM:SS.
-const toSafeTimeframe = (hours) => `${String(hours).padStart(2, '0')}:00:00`;
+// safe_timeframe is a TIME column, so convert (possibly fractional) hours to HH:MM:00.
+function toSafeTimeframe(hours) {
+  const totalMinutes = Math.round(hours * 60);
+  const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+  const mm = String(totalMinutes % 60).padStart(2, '0');
+  return `${hh}:${mm}:00`;
+}
 
 // No unique constraint on compartment, so check for another active medication explicitly.
 async function isCompartmentOccupied(conn, compartment, excludeId = null) {
